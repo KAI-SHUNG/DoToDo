@@ -169,7 +169,7 @@ loop {
 | 项 | 方案 |
 | --- | --- |
 | 窗口透明 | `transparent: true`，`html, body { background: transparent }` |
-| 面板底色 | `rgba(255,255,255,var(--panel-alpha))`，默认 0.86；可选系统亚克力模糊（`window-vibrancy::apply_acrylic`，Win10 1903+/Win11），Win11 可选 Mica |
+| 面板底色 | 浅色 `rgba(255,255,255,var(--panel-alpha))`、暗色 `rgba(24,31,42,var(--panel-alpha))`（默认 0.86–0.88）；支持跟随系统 / 浅色 / 深色三档，并同步切换系统亚克力/Mica 明暗材质（`window-vibrancy`） |
 | 整体透明度 | 设置 60%–100%；固定模式下“空闲透明度”默认 55%，悬停恢复 |
 | 形状 | 圆角 14px、1px 边框 `#e5e9ef`、柔和阴影（在 WebView 内绘制，窗口原生阴影关闭，避免透明区域出现灰框） |
 | 风格 | 与网页同一套设计令牌（见 [08-ui-design](08-ui-design.md)），行高与间距更紧凑（行高 36px） |
@@ -263,6 +263,7 @@ sequenceDiagram
 ```toml
 server_url = "https://api.todo.example.com"
 device_name = "WORK-PC"
+theme = "system"              # system | light | dark
 
 [overlay]
 mode = "auto_hide"            # auto_hide | pinned | hotkey_only

@@ -56,6 +56,7 @@ DoToDo-web/
 │       ├── pages/
 │       │   ├── login.rs          # 登录卡片
 │       │   ├── list.rs           # 今天/即将到来/收件箱/全部/已完成/回收站（同一页面，参数化视图）
+│       │   ├── new_item.rs       # 移动端“新提醒事项”单页弹层（日期/时间/提醒同页平铺）
 │       │   ├── item_detail.rs    # 条目详情（桌面为右侧抽屉，手机为底部弹层）
 │       │   ├── settings/
 │       │   │   ├── mod.rs        # 设置页框架与分区导航
@@ -65,7 +66,8 @@ DoToDo-web/
 │       │   │   └── tokens.rs     # API 令牌（创建后一次性展示）
 │       │   └── not_found.rs
 │       ├── shortcuts.rs          # 桌面浏览器键盘快捷键
-│       └── pwa.rs                # 注册 SW、检测 standalone、iOS 安装提示
+│       ├── theme.rs              # 主题切换（跟随系统/浅色/深色）、同步 html[data-theme] 与 theme-color
+│       └── pwa.rs                # 注册 SW、standalone 检测、beforeinstallprompt 与 iOS 添加到主屏幕引导
 │
 ├── host/                         # —— 静态托管程序 dotodo-web-host（native）——
 │   ├── Cargo.toml
@@ -114,7 +116,7 @@ flowchart TD
 | --- | --- | --- |
 | `dotodo.auth.v1` | `localStorage`（默认）或 `sessionStorage`（勾选“这是公共设备”） | `{ token, session_id, expires_at, api_base }` |
 | `dotodo.snapshot.v1` | `localStorage` | `{ rev, today, items: [...最多 500 条], saved_at }` |
-| `dotodo.ui.v1` | `localStorage` | 上次视图、侧栏折叠、快速添加的默认类型 |
+| `dotodo.ui.v1` | `localStorage` | 上次视图、侧栏折叠、快速添加的默认类型、主题偏好（`system` / `light` / `dark`） |
 
 规则：
 
@@ -149,12 +151,15 @@ flowchart TD
 
 页面视觉、线框与组件规格见 [08-ui-design](08-ui-design.md)。
 
-### 4.1 快速添加栏（核心交互）
+### 4.1 新建事项交互（桌面端 vs 移动端）
 
-- 位于列表顶部卡片，单行输入框 + 类型切换（待办 / 日程）+ 日期按钮。
-- 日期按钮弹出：`无日期`、`今天`、`明天`、`下周一`、`选择日期…`（原生 `<input type="date">`）、`添加时间`（原生 `<input type="time">`）。日程额外提供“结束时间”。
-- 输入时由 `dotodo-quickadd` 实时解析，识别到的日期片段以蓝色底高亮，并在输入框下方预览“📅 明天 15:00 · 提前 10 分钟提醒”；按 `Esc` 可撤销识别（视为纯文本）。
-- 回车保存；保存后输入框清空并保持焦点，便于连续添加。当前视图决定默认日期：在“今天”中添加默认今天，在“收件箱”中默认无日期。
+- **桌面端（`≥ 640px`）**：列表顶部常驻快速添加栏，单行输入框 + 类型切换（待办 / 日程）+ 日期按钮。
+  - 日期按钮弹出：`无日期`、`今天`、`明天`、`下周一`、`选择日期…`（原生 `<input type="date">`）、`添加时间`（原生 `<input type="time">`）。日程额外提供“结束时间”。
+  - 输入时由 `dotodo-quickadd` 实时解析，识别到的日期片段以蓝色底高亮，并在输入框下方预览“📅 明天 15:00 · 提前 10 分钟提醒”；按 `Esc` 可撤销识别（视为纯文本）。
+  - 回车保存；保存后输入框清空并保持焦点，便于连续添加。当前视图决定默认日期：在“今天”中添加默认今天，在“收件箱”中默认无日期。
+- **移动端（`< 640px`）**：主界面顶部仅保留 `DoToDo` 标题，不常驻快速添加栏；底部固定展示 **“⊕ 新提醒事项”** 按钮（不设“添加列表”）。
+  - 点击后弹出单页新建表单（`new_item.rs`），**不嵌套二级“详细信息”页**：标题、备注、类型、日期开关与选择器、时间开关与选择器、提醒、优先级全部平铺在同页中，不含“位置”与“列表”项（线框见 [08-ui-design §3.3](08-ui-design.md)）。
+  - 主界面条目列表仿照 iOS 提醒事项：点击左侧圆形复选框直接完成，**左滑露出红色「删除」按钮（点击或二段续滑直接删除，带撤销提示）**，点击正文打开详情编辑；标题与时间副行拉开字号与颜色层次。
 
 ### 4.2 键盘快捷键（桌面浏览器）
 
@@ -169,18 +174,19 @@ flowchart TD
 | `1`–`5` | 切换视图 |
 | `Esc` | 关闭弹层 / 取消 |
 
-## 5. iOS 与 PWA 适配
+## 5. 添加到主屏幕（PWA）、iOS 与暗色模式适配
 
 | 项 | 方案 |
 | --- | --- |
-| 添加到主屏幕 | `manifest.webmanifest`：`display: standalone`、`theme_color: #f1f3f6`、`background_color: #f1f3f6`、`start_url: /`；`<link rel="apple-touch-icon">` |
-| 状态栏 | `<meta name="apple-mobile-web-app-status-bar-style" content="default">` |
-| 刘海 / 底部条 | `viewport-fit=cover` + `padding: env(safe-area-inset-*)` |
+| 添加到主屏幕（PWA） | `manifest.webmanifest`：`name: "DoToDo"`、`short_name: "DoToDo"`、`display: "standalone"`、`start_url: "/"`、`scope: "/"`、`background_color: "#f1f3f6"`、`theme_color: "#f1f3f6"`；提供 `192×192`、`512×512`、`maskable-512` 图标与 iOS `apple-touch-icon`（180×180） |
+| iOS 独立窗口与状态栏 | `<meta name="apple-mobile-web-app-capable" content="yes">`、`<meta name="apple-mobile-web-app-title" content="DoToDo">`、`<meta name="apple-mobile-web-app-status-bar-style" content="default">`；并配置双 `<meta name="theme-color">`（浅色 `#f1f3f6` / 暗色 `#0f141c`）随主题实时同步，使刘海区与状态栏底色与页面融为一体 |
+| 安装引导 | ① iOS Safari 非 standalone 时，设置页展示分步图文引导（“点底部分享按钮 → 添加到主屏幕”）；<br>② Android / 桌面 Chrome/Edge 捕获 `beforeinstallprompt`，设置页提供一键“安装到主屏幕 / 桌面”按钮；<br>③ 已处于 `standalone` 模式后自动隐藏引导，外链统一 `target="_blank"` 防止跳离独立窗口 |
+| 暗色模式 | 支持 `跟随系统（默认）` / `浅色` / `深色` 三档，存 `localStorage["dotodo.ui.v1"]`；`index.html` `<head>` 放极小同步初始化脚本提前写入 `data-theme`，彻底消除暗色首屏闪白；监听 `matchMedia("(prefers-color-scheme: dark)")` 随系统实时切换 |
+| 刘海 / 底部条 | `viewport-fit=cover` + `padding: env(safe-area-inset-*)`，底部“⊕ 新提醒事项”栏自动避让 Home Indicator |
 | 输入框缩放 | 所有输入控件 `font-size ≥ 16px`，避免 Safari 聚焦自动放大 |
 | 日期时间选择 | 使用原生 `type="date"` / `type="time"`，调用 iOS 原生滚轮 |
-| 触控 | 点击目标 ≥ 44×44；左滑条目显示“完成 / 删除”；`touch-action: manipulation` 去除双击缩放延迟 |
-| 离线 | SW 缓存应用壳；离线时显示快照只读并提示 |
-| 安装提示 | 检测到 iOS Safari 且非 standalone 时，设置页显示“分享 → 添加到主屏幕”说明（不弹窗打扰） |
+| 触控 | 点击目标 ≥ 44×44；仿 iOS 提醒事项点击左侧圆形复选框完成、两段式左滑删除（一段露按钮点击，二段续滑直删）；底部固定“⊕ 新提醒事项”按钮；`touch-action: manipulation` 去除双击缩放延迟 |
+| 离线 | SW 缓存应用壳与图标；离线时显示快照只读并提示，避免主屏幕打开白屏 |
 | 通知 | iOS 端通知走 Bark，网页不申请 Web Push 权限，保持简单 |
 
 ## 6. dotodo-web-host
@@ -220,7 +226,7 @@ manifest-src 'self'; worker-src 'self';
 frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'
 ```
 
-host 启动时读取 `index.html`，计算 Trunk 生成的内联 `<script type="module">` 的 SHA-256 写入 CSP，无需 `'unsafe-inline'`；`connect-src` 自动包含 `api_base` 的来源。
+host 启动时读取 `index.html`，自动计算其中全部内联 `<script>`（主题防闪白脚本 + Trunk 启动脚本）的 SHA-256 写入 CSP，无需 `'unsafe-inline'`；`connect-src` 自动包含 `api_base` 的来源。
 
 ## 7. 构建与体积预算
 
