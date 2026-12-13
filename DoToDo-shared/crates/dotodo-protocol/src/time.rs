@@ -1,4 +1,4 @@
-use jiff::civil::Date;
+use jiff::civil::{Date, DateTime, Time};
 use jiff::tz::TimeZone;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
@@ -183,5 +183,37 @@ impl FromStr for TzName {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Self::new(s)
+    }
+}
+
+/// Parse `"HH:MM"` into a `jiff::civil::Time`.
+pub fn parse_hhmm(hhmm: &str) -> Option<Time> {
+    let (h_str, m_str) = hhmm.split_once(':')?;
+    let h: i8 = h_str.parse().ok()?;
+    let m: i8 = m_str.parse().ok()?;
+    Time::new(h, m, 0, 0).ok()
+}
+
+/// Combine a floating `CivilDate` and local `"HH:MM"` in `tz` into an absolute `Timestamp`.
+pub fn build_timestamp(date: CivilDate, hhmm: &str, tz: &TzName) -> Option<Timestamp> {
+    let t = parse_hhmm(hhmm)?;
+    let dt = DateTime::from_parts(date.inner(), t);
+    let zone = tz.to_time_zone().unwrap_or_else(|_| TimeZone::UTC);
+    let zoned = zone.to_ambiguous_zoned(dt).compatible().ok()?;
+    Some(Timestamp(zoned.timestamp()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_timestamp_in_timezone() {
+        let date = CivilDate::new(2026, 12, 18).unwrap();
+        let tz = TzName::new("Asia/Shanghai").unwrap();
+        let ts = build_timestamp(date, "09:30", &tz).unwrap();
+        assert_eq!(ts, "2026-12-18T09:30:00+08:00".parse().unwrap());
+        assert!(build_timestamp(date, "25:00", &tz).is_none());
+        assert!(build_timestamp(date, "invalid", &tz).is_none());
     }
 }

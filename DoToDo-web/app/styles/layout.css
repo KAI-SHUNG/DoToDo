@@ -1,0 +1,235 @@
+/* DoToDo-web shell, navigation, and responsive layout */
+
+*, *::before, *::after {
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg-canvas);
+  color: var(--text-body);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  touch-action: manipulation;
+}
+
+.web-shell {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: calc(var(--space-3) + env(safe-area-inset-top))
+           var(--space-4)
+           calc(var(--space-6) + env(safe-area-inset-bottom));
+}
+
+.web-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.web-brand {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+.web-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.web-layout {
+  display: grid;
+  grid-template-columns: 210px 1fr;
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.web-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.web-nav-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.web-nav-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.web-nav-btn[data-active="true"] {
+  background: var(--bg-accent-soft);
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.web-nav-count {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.web-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.desktop-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-1) var(--space-1);
+}
+
+.new-reminder-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 4px;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.new-reminder-trigger:hover {
+  color: var(--accent-hover);
+}
+
+.plus-circle {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.mobile-conn-only,
+.mobile-tabbar,
+.mobile-bottom-bar {
+  display: none;
+}
+
+@media (max-width: 639px) {
+  .dtd-input, select, textarea, input {
+    font-size: 16px;
+  }
+
+  .web-shell {
+    padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  }
+
+  .desktop-only-actions,
+  .desktop-action-bar,
+  .web-sidebar-card {
+    display: none;
+  }
+
+  .mobile-conn-only {
+    display: inline-flex;
+  }
+
+  .web-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .mobile-tabbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border-divider);
+    margin-bottom: var(--space-3);
+  }
+
+  .mobile-tabs {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+  }
+
+  .mobile-tab {
+    position: relative;
+    border: none;
+    background: transparent;
+    padding: 10px 2px;
+    font-family: var(--font-sans);
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+
+  .mobile-tab[data-active="true"] {
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .mobile-tab[data-active="true"]::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: var(--accent);
+  }
+
+  .mobile-settings-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  .clean-row-lead {
+    min-width: 44px;
+    min-height: 44px;
+    margin: -8px 0 -8px -10px;
+  }
+
+  .mobile-bottom-bar {
+    display: flex;
+    align-items: center;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 10px var(--space-4) calc(10px + env(safe-area-inset-bottom));
+    background: var(--bg-canvas);
+    border-top: 1px solid var(--border-divider);
+    z-index: 400;
+  }
+}

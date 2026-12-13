@@ -1,9 +1,8 @@
 use crate::api::extract::{AuthSession, extract_client_ip};
 use crate::error::AppError;
-use crate::security::verify_password;
 use crate::state::AppState;
-use axum::{Json, extract::State, http::HeaderMap};
-use dotodo_protocol::{LoginRequest, LoginResponse, SessionInfo, SseEvent};
+use axum::{Json, extract::State, http::HeaderMap, http::StatusCode};
+use dotodo_protocol::{LoginRequest, LoginResponse, SessionInfo};
 
 #[utoipa::path(
     post,
@@ -21,37 +20,8 @@ pub async fn login(
     Json(req): Json<LoginRequest>,
 ) -> Result<Json<LoginResponse>, AppError> {
     let ip = extract_client_ip(&headers, &state.config.server.trusted_proxies);
-    if let Err(retry_after_secs) = state.login_limiter.check(&ip) {
-        return Err(AppError::RateLimited { retry_after_secs });
-    }
-
-    if state.config.auth.password_hash.is_empty()
-        || !verify_password(&req.password, &state.config.auth.password_hash)
-    {
-        state.login_limiter.record_failure(&ip);
-        return Err(AppError::InvalidPassword);
-    }
-
-    state.login_limiter.record_success(&ip);
-
-    let now = state.clock.now();
-    let (token, session) = state
-        .store
-        .create_session(
-            req.device.name.trim(),
-            req.device.kind,
-            req.device.platform.as_deref(),
-            Some(&ip),
-            state.config.auth.session_ttl_days,
-            now,
-        )
-        .await?;
-
-    Ok(Json(LoginResponse {
-        token,
-        token_type: "Bearer".to_string(),
-        session,
-    }))
+    let resp = state.auth.login(req, &ip).await?;
+    Ok(Json(resp))
 }
 
 #[utoipa::path(
@@ -71,11 +41,7 @@ pub async fn session(AuthSession(sess): AuthSession) -> Json<SessionInfo> {
 pub async fn logout(
     State(state): State<AppState>,
     AuthSession(sess): AuthSession,
-) -> Result<axum::http::StatusCode, AppError> {
-    let now = state.clock.now();
-    state.store.revoke_session(sess.id, now).await?;
-    state
-        .hub
-        .publish_to(sess.id, SseEvent::SessionRevoked { session_id: sess.id });
-    Ok(axum::http::StatusCode::NO_CONTENT)
+) -> Result<StatusCode, AppError> {
+    state.auth.revoke_session(sess.id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

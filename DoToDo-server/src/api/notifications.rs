@@ -29,7 +29,7 @@ pub async fn list_notifications(
     _auth: AuthSession,
     Query(q): Query<NotifListQuery>,
 ) -> Result<Json<Vec<Notification>>, AppError> {
-    let list = state.store.list_notifications(q.limit).await?;
+    let list = state.reminders.list_notifications(q.limit).await?;
     Ok(Json(list))
 }
 
@@ -45,8 +45,7 @@ pub async fn ack(
     Path(id): Path<NotificationId>,
     Json(req): Json<AckRequest>,
 ) -> Result<StatusCode, AppError> {
-    let now = state.clock.now();
-    state.store.ack_notification(id, &req, now).await?;
+    state.reminders.ack_notification(id, &req).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -62,11 +61,9 @@ pub async fn snooze(
     Path(id): Path<NotificationId>,
     Json(req): Json<SnoozeRequest>,
 ) -> Result<StatusCode, AppError> {
-    let now = state.clock.now();
     state
-        .store
-        .snooze_notification(id, req.minutes, now)
+        .reminders
+        .snooze_notification(id, req.minutes)
         .await?;
-    state.scheduler_wake.notify_one();
     Ok(StatusCode::NO_CONTENT)
 }

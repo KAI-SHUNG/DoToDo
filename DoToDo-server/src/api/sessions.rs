@@ -7,7 +7,7 @@ use axum::{
     http::StatusCode,
 };
 use dotodo_protocol::{
-    CreateTokenRequest, RenameSessionRequest, SessionId, SessionInfo, SseEvent, TokenInfo,
+    CreateTokenRequest, RenameSessionRequest, SessionId, SessionInfo, TokenInfo,
 };
 
 #[utoipa::path(
@@ -20,7 +20,7 @@ pub async fn list_sessions(
     auth: AuthSession,
 ) -> Result<Json<Vec<SessionInfo>>, AppError> {
     auth.require_non_api()?;
-    let list = state.store.list_sessions(auth.0.id).await?;
+    let list = state.auth.list_sessions(auth.0.id).await?;
     Ok(Json(list))
 }
 
@@ -37,13 +37,7 @@ pub async fn rename_session(
     Json(req): Json<RenameSessionRequest>,
 ) -> Result<Json<SessionInfo>, AppError> {
     auth.require_non_api()?;
-    if req.name.trim().is_empty() {
-        return Err(AppError::BadRequest("设备名称不能为空".into()));
-    }
-    let updated = state
-        .store
-        .rename_session(id, req.name.trim(), auth.0.id)
-        .await?;
+    let updated = state.auth.rename_session(id, &req.name, auth.0.id).await?;
     Ok(Json(updated))
 }
 
@@ -58,11 +52,7 @@ pub async fn revoke_session(
     Path(id): Path<SessionId>,
 ) -> Result<StatusCode, AppError> {
     auth.require_non_api()?;
-    let now = state.clock.now();
-    state.store.revoke_session(id, now).await?;
-    state
-        .hub
-        .publish_to(id, SseEvent::SessionRevoked { session_id: id });
+    state.auth.revoke_session(id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -78,13 +68,9 @@ pub async fn create_token(
     Json(req): Json<CreateTokenRequest>,
 ) -> Result<(StatusCode, Json<TokenInfo>), AppError> {
     auth.require_non_api()?;
-    if req.name.trim().is_empty() {
-        return Err(AppError::BadRequest("令牌名称不能为空".into()));
-    }
-    let now = state.clock.now();
-    let (token, session) = state
-        .store
-        .create_api_token(req.name.trim(), req.expires_in_days, now)
+    let info = state
+        .auth
+        .create_api_token(&req.name, req.expires_in_days)
         .await?;
-    Ok((StatusCode::CREATED, Json(TokenInfo { token, session })))
+    Ok((StatusCode::CREATED, Json(info)))
 }

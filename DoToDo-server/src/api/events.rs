@@ -1,4 +1,4 @@
-use crate::api::extract::AuthSession;
+use crate::api::extract::{AuthSession, authenticate_bearer_token};
 use crate::error::AppError;
 use crate::state::AppState;
 use axum::{
@@ -44,6 +44,11 @@ impl Drop for PresenceGuard {
     }
 }
 
+fn to_sse_event(ev: &SseEvent) -> Option<Event> {
+    let payload = ev.payload_json().ok()?;
+    Some(Event::default().event(ev.event_name()).data(payload))
+}
+
 pub async fn sse_stream(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -54,23 +59,17 @@ pub async fn sse_stream(
             .tickets
             .consume(&ticket)
             .ok_or_else(|| AppError::Unauthorized("SSE 票据无效或已过期".into()))?
-    } else if let Some(auth_val) = headers
+    } else if let Some(token) = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|s| s.strip_prefix("Bearer "))
     {
-        let now = state.clock.now();
-        let sess = state
-            .store
-            .find_valid_session_by_token(auth_val, now, state.config.auth.session_ttl_days)
-            .await?
-            .ok_or_else(|| AppError::Unauthorized("令牌无效或已过期".into()))?;
-        sess.id
+        authenticate_bearer_token(&state, token).await?.id
     } else {
         return Err(AppError::Unauthorized("缺少鉴权凭据或 SSE 票据".into()));
     };
 
-    let rev = state.store.current_rev().await.unwrap_or(0);
+    let rev = state.items.current_rev().await.unwrap_or(0);
     let server_time = state.clock.now();
     state.hub.mark_connected(session_id);
     let guard = PresenceGuard {
@@ -78,13 +77,13 @@ pub async fn sse_stream(
         session_id,
     };
 
-    let hello_json = serde_json::json!({
-        "session_id": session_id,
-        "rev": rev,
-        "server_time": server_time,
-    })
-    .to_string();
-    let hello_event = Event::default().event("hello").data(hello_json);
+    let hello = SseEvent::Hello {
+        session_id,
+        rev,
+        server_time,
+    };
+    let hello_event = to_sse_event(&hello)
+        .ok_or_else(|| AppError::Internal("failed to serialize hello event".into()))?;
 
     let rx = state.hub.subscribe();
     let live_stream = BroadcastStream::new(rx).filter_map(move |msg| {
@@ -97,48 +96,7 @@ pub async fn sse_stream(
         {
             return None;
         }
-        let (event_name, data) = match &srv_ev.event {
-            SseEvent::Hello { .. } => ("hello", serde_json::to_string(&srv_ev.event).ok()?),
-            SseEvent::Changed { rev, item_ids, origin_session } => (
-                "changed",
-                serde_json::json!({
-                    "rev": rev,
-                    "item_ids": item_ids,
-                    "origin_session": origin_session,
-                })
-                .to_string(),
-            ),
-            SseEvent::Notification {
-                id,
-                item_id,
-                title,
-                body,
-                fire_at,
-                level,
-                actions,
-            } => (
-                "notification",
-                serde_json::json!({
-                    "id": id,
-                    "item_id": item_id,
-                    "title": title,
-                    "body": body,
-                    "fire_at": fire_at,
-                    "level": level,
-                    "actions": actions,
-                })
-                .to_string(),
-            ),
-            SseEvent::SettingsChanged { updated_at } => (
-                "settings_changed",
-                serde_json::json!({ "updated_at": updated_at }).to_string(),
-            ),
-            SseEvent::SessionRevoked { session_id } => (
-                "session_revoked",
-                serde_json::json!({ "session_id": session_id }).to_string(),
-            ),
-        };
-        Some(Ok::<_, Infallible>(Event::default().event(event_name).data(data)))
+        to_sse_event(&srv_ev.event).map(Ok::<_, Infallible>)
     });
 
     let stream = futures::stream::once(async move { Ok::<_, Infallible>(hello_event) })

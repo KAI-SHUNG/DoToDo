@@ -6,24 +6,27 @@ use crate::notify::{
     desktop::DesktopNotifier, webhook::WebhookNotifier,
 };
 use crate::security::SecretBox;
-use crate::store::SqliteStore;
+use crate::service::channels::decrypt_stored_channel;
+use crate::store::traits::{ChannelRepo, NotificationRepo, SettingsRepo};
 use dotodo_protocol::{Channel, ChannelType, NotificationId, NotificationLevel, Timestamp};
 use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::sync::Notify;
 
 pub struct Dispatcher {
-    store: SqliteStore,
+    notifications: Arc<dyn NotificationRepo>,
+    channels: Arc<dyn ChannelRepo>,
+    settings: Arc<dyn SettingsRepo>,
     clock: Arc<dyn Clock>,
     secret_box: SecretBox,
     config: NotifyConfig,
     notifiers: HashMap<ChannelType, Arc<dyn Notifier>>,
-    wake: Arc<Notify>,
 }
 
 impl Dispatcher {
     pub fn new(
-        store: SqliteStore,
+        notifications: Arc<dyn NotificationRepo>,
+        channels: Arc<dyn ChannelRepo>,
+        settings: Arc<dyn SettingsRepo>,
         clock: Arc<dyn Clock>,
         hub: Arc<EventHub>,
         secret_box: SecretBox,
@@ -37,32 +40,25 @@ impl Dispatcher {
         notifiers.insert(ChannelType::Desktop, Arc::new(DesktopNotifier::new(hub)));
         notifiers.insert(
             ChannelType::Webhook,
-            Arc::new(WebhookNotifier::new(config.bark.timeout_secs)),
+            Arc::new(WebhookNotifier::new(config.webhook.timeout_secs)),
         );
 
         Self {
-            store,
+            notifications,
+            channels,
+            settings,
             clock,
             secret_box,
             config,
             notifiers,
-            wake: Arc::new(Notify::new()),
         }
-    }
-
-    pub fn notify_wake(&self) {
-        self.wake.notify_one();
-    }
-
-    pub fn wake_handle(&self) -> Arc<Notify> {
-        self.wake.clone()
     }
 
     /// Synchronously test-send a notification to a single channel.
     pub async fn send_test(&self, channel: Channel) -> Result<u64, NotifyError> {
         let now = self.clock.now();
         let settings = self
-            .store
+            .settings
             .get_settings(now)
             .await
             .map_err(|e| NotifyError::Transient(e.to_string()))?;
@@ -88,7 +84,7 @@ impl Dispatcher {
     /// Process all currently due deliveries once.
     pub async fn process_due_once(&self) {
         let now = self.clock.now();
-        let due = match self.store.list_due_deliveries(now, 32).await {
+        let due = match self.notifications.list_due_deliveries(now, 32).await {
             Ok(d) => d,
             Err(e) => {
                 tracing::error!(error = %e, "failed to list due deliveries");
@@ -98,7 +94,7 @@ impl Dispatcher {
         if due.is_empty() {
             return;
         }
-        let settings = match self.store.get_settings(now).await {
+        let settings = match self.settings.get_settings(now).await {
             Ok(s) => s,
             Err(_) => return,
         };
@@ -106,15 +102,29 @@ impl Dispatcher {
         let offline_ttl_ms = self.config.desktop_offline_ttl_hours * 3_600_000;
 
         for d in due {
-            let channel = match self
-                .store
-                .get_channel(d.channel_id, &self.secret_box, false)
-                .await
-            {
-                Ok(c) if c.enabled => c,
+            let channel = match self.channels.get_channel(d.channel_id).await {
+                Ok(stored) if stored.enabled => {
+                    match decrypt_stored_channel(stored, &self.secret_box) {
+                        Ok(c) => c,
+                        Err(e) => {
+                            let _ = self
+                                .notifications
+                                .update_delivery(
+                                    &d.delivery_id,
+                                    "failed",
+                                    d.attempts + 1,
+                                    None,
+                                    Some(&e.to_string()),
+                                    now,
+                                )
+                                .await;
+                            continue;
+                        }
+                    }
+                }
                 _ => {
                     let _ = self
-                        .store
+                        .notifications
                         .update_delivery(&d.delivery_id, "expired", d.attempts, None, None, now)
                         .await;
                     continue;
@@ -123,7 +133,7 @@ impl Dispatcher {
 
             let Some(notifier) = self.notifiers.get(&channel.kind) else {
                 let _ = self
-                    .store
+                    .notifications
                     .update_delivery(
                         &d.delivery_id,
                         "failed",
@@ -150,27 +160,27 @@ impl Dispatcher {
             match notifier.send(&ctx).await {
                 Ok(SendOutcome::Sent | SendOutcome::PushedPendingAck) => {
                     let _ = self
-                        .store
+                        .notifications
                         .update_delivery(&d.delivery_id, "sent", d.attempts + 1, None, None, now)
                         .await;
                 }
                 Ok(SendOutcome::DeferredOffline) => {
                     if now.as_millisecond() - d.fire_at.as_millisecond() > offline_ttl_ms {
                         let _ = self
-                            .store
+                            .notifications
                             .update_delivery(&d.delivery_id, "expired", d.attempts, None, None, now)
                             .await;
                     } else {
                         let next = Timestamp::from_millisecond(now.as_millisecond() + 60_000).ok();
                         let _ = self
-                            .store
+                            .notifications
                             .update_delivery(&d.delivery_id, "queued", d.attempts, next, None, now)
                             .await;
                     }
                 }
                 Err(NotifyError::Permanent(msg)) => {
                     let _ = self
-                        .store
+                        .notifications
                         .update_delivery(
                             &d.delivery_id,
                             "failed",
@@ -185,7 +195,7 @@ impl Dispatcher {
                     let next_attempts = d.attempts + 1;
                     if next_attempts >= self.config.retry_max_attempts {
                         let _ = self
-                            .store
+                            .notifications
                             .update_delivery(
                                 &d.delivery_id,
                                 "failed",
@@ -203,7 +213,7 @@ impl Dispatcher {
                         )
                         .ok();
                         let _ = self
-                            .store
+                            .notifications
                             .update_delivery(
                                 &d.delivery_id,
                                 "queued",

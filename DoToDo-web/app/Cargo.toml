@@ -7,7 +7,6 @@ rust-version.workspace = true
 
 [dependencies]
 dotodo-protocol = { path = "../../DoToDo-shared/crates/dotodo-protocol" }
-dotodo-quickadd = { path = "../../DoToDo-shared/crates/dotodo-quickadd" }
 dotodo-client = { path = "../../DoToDo-shared/crates/dotodo-client", features = ["wasm"] }
 dotodo-ui = { path = "../../DoToDo-shared/crates/dotodo-ui" }
 uuid = { version = "1", features = ["js"] }
@@ -32,6 +31,9 @@ web-sys = { version = "0.3", features = [
     "Touch",
     "Storage",
     "EventSource",
+    "Event",
     "MessageEvent",
     "Navigator",
+    "Location",
+    "History",
 ] }

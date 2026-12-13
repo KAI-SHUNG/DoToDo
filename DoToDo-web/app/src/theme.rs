@@ -1,6 +1,5 @@
+use crate::storage::{StorageScope, UI_KEY, get_json, set_json};
 use serde::{Deserialize, Serialize};
-
-const UI_KEY: &str = "dotodo.ui.v1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -18,14 +17,7 @@ struct UiPrefs {
 }
 
 pub fn load_theme() -> ThemePreference {
-    let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) else {
-        return ThemePreference::System;
-    };
-    storage
-        .get_item(UI_KEY)
-        .ok()
-        .flatten()
-        .and_then(|raw| serde_json::from_str::<UiPrefs>(&raw).ok())
+    get_json::<UiPrefs>(StorageScope::Local, UI_KEY)
         .map(|p| p.theme)
         .unwrap_or_default()
 }
@@ -47,10 +39,5 @@ pub fn apply_and_save_theme(pref: ThemePreference) {
         }
     }
 
-    if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-        let prefs = UiPrefs { theme: pref };
-        if let Ok(json) = serde_json::to_string(&prefs) {
-            let _ = storage.set_item(UI_KEY, &json);
-        }
-    }
+    set_json(StorageScope::Local, UI_KEY, &UiPrefs { theme: pref });
 }

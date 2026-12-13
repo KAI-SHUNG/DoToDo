@@ -1,10 +1,9 @@
+use crate::storage::{SNAPSHOT_KEY, StorageScope, get_json, remove, set_json};
 use dotodo_protocol::{CivilDate, Item, ItemId, Settings, Timestamp, TzName, View};
 use dotodo_ui::ConnState;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-
-const SNAPSHOT_KEY: &str = "dotodo.snapshot.v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SnapshotPayload {
@@ -49,6 +48,17 @@ impl AppStore {
         self.save_snapshot();
     }
 
+    /// Mirror server-side soft delete locally so Trash view remains immediately consistent.
+    pub fn mark_item_deleted(&self, id: ItemId, now: Timestamp) {
+        self.items.update(|map| {
+            if let Some(item) = map.get_mut(&id) {
+                item.deleted_at = Some(now);
+                item.updated_at = now;
+            }
+        });
+        self.save_snapshot();
+    }
+
     pub fn apply_changes(&self, changes: Vec<Item>, next_rev: u64) {
         self.items.update(|map| {
             for item in changes {
@@ -59,14 +69,13 @@ impl AppStore {
         self.save_snapshot();
     }
 
+    pub fn apply_settings(&self, s: Settings) {
+        self.tz.set(s.timezone.clone());
+        self.settings.set(Some(s));
+    }
+
     pub fn restore_snapshot(&self) {
-        let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) else {
-            return;
-        };
-        let Ok(Some(raw)) = storage.get_item(SNAPSHOT_KEY) else {
-            return;
-        };
-        let Ok(snap) = serde_json::from_str::<SnapshotPayload>(&raw) else {
+        let Some(snap) = get_json::<SnapshotPayload>(StorageScope::Local, SNAPSHOT_KEY) else {
             return;
         };
         let mut map = HashMap::with_capacity(snap.items.len());
@@ -79,9 +88,6 @@ impl AppStore {
     }
 
     pub fn save_snapshot(&self) {
-        let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) else {
-            return;
-        };
         let items: Vec<Item> = self
             .items
             .get_untracked()
@@ -93,16 +99,13 @@ impl AppStore {
             today: self.today.get_untracked(),
             items,
         };
-        if let Ok(json) = serde_json::to_string(&payload) {
-            let _ = storage.set_item(SNAPSHOT_KEY, &json);
-        }
+        set_json(StorageScope::Local, SNAPSHOT_KEY, &payload);
     }
 
     pub fn clear_all(&self) {
         self.items.set(HashMap::new());
         self.rev.set(0);
-        if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-            let _ = storage.remove_item(SNAPSHOT_KEY);
-        }
+        self.settings.set(None);
+        remove(StorageScope::Local, SNAPSHOT_KEY);
     }
 }

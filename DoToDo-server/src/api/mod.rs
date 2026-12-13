@@ -13,7 +13,7 @@ pub mod system;
 use crate::state::AppState;
 use axum::{
     Router,
-    routing::{delete, get, patch, post},
+    routing::{get, patch, post},
 };
 
 pub fn api_router() -> Router<AppState> {
@@ -71,6 +71,4 @@ pub fn api_router() -> Router<AppState> {
             "/settings",
             get(settings::get_settings).patch(settings::patch_settings),
         )
-        // Convenience: unused import guard
-        .route("/ping", delete(system::healthz))
 }

@@ -322,7 +322,6 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "dotodo-protocol",
- "dotodo-quickadd",
  "jiff",
  "leptos",
  "thiserror 2.0.21",

@@ -27,10 +27,14 @@ pub struct DoToDoClient<T: Transport> {
 }
 
 impl<T: Transport> DoToDoClient<T> {
+    /// Create a client from either an origin (`https://api.example.com`) or a versioned API base
+    /// (`https://api.example.com/api/v1` or `/api/v1`).
     pub fn new(base_url: impl Into<String>, transport: T) -> Self {
-        let base_url = base_url.into().trim_end_matches('/').to_string();
+        let raw = base_url.into();
+        let trimmed = raw.trim().trim_end_matches('/');
+        let origin = trimmed.strip_suffix("/api/v1").unwrap_or(trimmed);
         Self {
-            base_url,
+            base_url: origin.to_string(),
             token: None,
             transport,
         }
@@ -51,6 +55,11 @@ impl<T: Transport> DoToDoClient<T> {
 
     pub fn token(&self) -> Option<&str> {
         self.token.as_deref()
+    }
+
+    /// Build the full SSE stream URL for a one-time ticket.
+    pub fn events_url(&self, ticket: &str) -> String {
+        self.api_url(&format!("/events?ticket={ticket}"))
     }
 
     pub(crate) fn api_url(&self, path: &str) -> String {
@@ -265,5 +274,31 @@ mod tests {
         let client = DoToDoClient::new("https://api.example.com", t429);
         let err = block_on(client.session()).unwrap_err();
         assert!(matches!(err, ClientError::RateLimited(30)));
+    }
+
+    #[test]
+    fn normalizes_base_url_and_builds_events_url() {
+        let mk = |base: &str| {
+            let t = MockTransport {
+                last_req: Arc::new(Mutex::new(None)),
+                response: HttpResponse {
+                    status: 200,
+                    headers: vec![],
+                    body: vec![],
+                },
+            };
+            DoToDoClient::new(base, t)
+        };
+
+        assert_eq!(
+            mk("https://api.example.com/api/v1/").events_url("t1"),
+            "https://api.example.com/api/v1/events?ticket=t1"
+        );
+        assert_eq!(
+            mk("https://api.example.com").events_url("t2"),
+            "https://api.example.com/api/v1/events?ticket=t2"
+        );
+        assert_eq!(mk("/api/v1").events_url("t3"), "/api/v1/events?ticket=t3");
+        assert_eq!(mk("").events_url("t4"), "/api/v1/events?ticket=t4");
     }
 }

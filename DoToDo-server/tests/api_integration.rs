@@ -342,3 +342,192 @@ async fn scheduler_fires_reminder_and_delivers_to_bark() {
     assert_eq!(notifs[0].title, "喝水");
     assert_eq!(notifs[0].deliveries[0].state, DeliveryState::Sent);
 }
+
+#[tokio::test]
+async fn fts_search_atomic_batch_and_restore_reminders() {
+    let env = setup_test_env().await;
+    let token = login_token(&env).await;
+
+    // Create two items: one with long Chinese/English title (FTS5 trigram) and one with reminder
+    let (s1, v1) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/items",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "kind": "todo",
+            "title": "季度复盘会议纪要",
+            "notes": "Quarterly review notes",
+            "tags": ["工作"],
+            "schedule": { "type": "date", "date": "2026-12-12" }
+        })),
+    )
+    .await;
+    assert_eq!(s1, StatusCode::CREATED);
+    let item1: Item = serde_json::from_value(v1).unwrap();
+
+    let (s2, v2) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/items",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "kind": "event",
+            "title": "喝水",
+            "schedule": {
+                "type": "datetime",
+                "at": "2026-12-12T12:00:00+08:00",
+                "tz": "Asia/Shanghai"
+            },
+            "reminders": [{ "trigger": { "type": "before", "minutes": 0 } }]
+        })),
+    )
+    .await;
+    assert_eq!(s2, StatusCode::CREATED);
+    let item2: Item = serde_json::from_value(v2).unwrap();
+    assert_eq!(item2.reminders[0].state, ReminderState::Pending);
+
+    // 1. FTS5 search (>= 3 chars)
+    let (sf1, vf1) = json_req(
+        &env.app,
+        Method::GET,
+        "/api/v1/items?view=all&q=Quarterly",
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(sf1, StatusCode::OK);
+    let list1: ListItemsResponse = serde_json::from_value(vf1).unwrap();
+    assert_eq!(list1.items.len(), 1);
+    assert_eq!(list1.items[0].id, item1.id);
+
+    // 2. Short-query fallback (< 3 chars)
+    let (sf2, vf2) = json_req(
+        &env.app,
+        Method::GET,
+        "/api/v1/items?view=all&q=%E5%96%9D%E6%B0%B4",
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(sf2, StatusCode::OK);
+    let list2: ListItemsResponse = serde_json::from_value(vf2).unwrap();
+    assert_eq!(list2.items.len(), 1);
+    assert_eq!(list2.items[0].id, item2.id);
+
+    // 3. Atomic batch: if second op fails (unknown id), first op MUST roll back
+    let missing_id = ItemId::new();
+    let (sb, _) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/items/batch",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "ops": [
+                { "op": "complete", "id": item1.id },
+                { "op": "complete", "id": missing_id }
+            ]
+        })),
+    )
+    .await;
+    assert_eq!(sb, StatusCode::NOT_FOUND);
+    let (_, check_v1) = json_req(
+        &env.app,
+        Method::GET,
+        &format!("/api/v1/items/{}", item1.id),
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    let item1_after: Item = serde_json::from_value(check_v1).unwrap();
+    assert_eq!(item1_after.status, ItemStatus::Open);
+
+    // 4. Delete cancels reminder, restore reactivates future reminder
+    let (sd, _) = json_req(
+        &env.app,
+        Method::DELETE,
+        &format!("/api/v1/items/{}", item2.id),
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(sd, StatusCode::NO_CONTENT);
+
+    let (sr, vr) = json_req(
+        &env.app,
+        Method::POST,
+        &format!("/api/v1/items/{}/restore", item2.id),
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(sr, StatusCode::OK);
+    let restored: Item = serde_json::from_value(vr).unwrap();
+    assert!(restored.deleted_at.is_none());
+    assert_eq!(restored.reminders[0].state, ReminderState::Pending);
+}
+
+#[tokio::test]
+async fn session_rename_and_channel_list_redaction() {
+    let env = setup_test_env().await;
+    let token = login_token(&env).await;
+
+    let (ss, vs) = json_req(&env.app, Method::GET, "/api/v1/sessions", Some(&token), &[], None).await;
+    assert_eq!(ss, StatusCode::OK);
+    let sessions: Vec<SessionInfo> = serde_json::from_value(vs).unwrap();
+    assert_eq!(sessions.len(), 1);
+
+    let (sr, vr) = json_req(
+        &env.app,
+        Method::PATCH,
+        &format!("/api/v1/sessions/{}", sessions[0].id),
+        Some(&token),
+        &[],
+        Some(serde_json::json!({ "name": "My Workstation" })),
+    )
+    .await;
+    assert_eq!(sr, StatusCode::OK);
+    let renamed: SessionInfo = serde_json::from_value(vr).unwrap();
+    assert_eq!(renamed.name, "My Workstation");
+    assert!(renamed.current);
+
+    let (sc, _) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "type": "bark",
+            "name": "iPhone",
+            "enabled": true,
+            "config": {
+                "server": "https://api.day.app",
+                "device_key": "super-secret-bark-key-123456",
+                "level": "time_sensitive"
+            }
+        })),
+    )
+    .await;
+    assert_eq!(sc, StatusCode::CREATED);
+
+    let (sl, vl) = json_req(&env.app, Method::GET, "/api/v1/channels", Some(&token), &[], None).await;
+    assert_eq!(sl, StatusCode::OK);
+    let channels: Vec<Channel> = serde_json::from_value(vl).unwrap();
+    assert_eq!(channels.len(), 1);
+    match &channels[0].config {
+        ChannelConfig::Bark(b) => {
+            assert!(b.device_key.contains('…'));
+            assert!(!b.device_key.contains("super-secret"));
+        }
+        _ => panic!("expected bark"),
+    }
+}

@@ -1,67 +1,25 @@
-use crate::domain::{
-    build_notification_text, next_allowed_delivery_time, notification_level_for_item,
-};
 use crate::error::AppError;
 use crate::store::SqliteStore;
+use crate::store::mapping::{level_str, rem_state_str, str_deliv_state, str_level};
+use crate::store::traits::{
+    ClaimedNotification, DueDelivery, NotificationRepo, PendingReminderRow,
+};
+use async_trait::async_trait;
 use dotodo_protocol::{
-    AckRequest, ChannelId, Delivery, DeliveryState, ItemId, ItemStatus, Notification,
-    NotificationId, NotificationLevel, ReminderId, Settings, Timestamp, Trigger,
+    AckRequest, ChannelId, Delivery, DeliveryState, ItemId, Notification, NotificationId,
+    ReminderId, ReminderState, Timestamp, Trigger,
 };
 use sqlx::Row;
 use std::collections::HashMap;
 use uuid::Uuid;
 
-#[derive(Debug, Clone)]
-pub struct DueDelivery {
-    pub delivery_id: String,
-    pub notification_id: NotificationId,
-    pub item_id: Option<ItemId>,
-    pub channel_id: ChannelId,
-    pub title: String,
-    pub body: String,
-    pub level: NotificationLevel,
-    pub fire_at: Timestamp,
-    pub attempts: u32,
-}
-
-fn level_str(l: NotificationLevel) -> &'static str {
-    match l {
-        NotificationLevel::Passive => "passive",
-        NotificationLevel::Active => "active",
-        NotificationLevel::TimeSensitive => "time_sensitive",
-        NotificationLevel::Critical => "critical",
-    }
-}
-
-fn str_level(s: &str) -> NotificationLevel {
-    match s {
-        "passive" => NotificationLevel::Passive,
-        "active" => NotificationLevel::Active,
-        "critical" => NotificationLevel::Critical,
-        _ => NotificationLevel::TimeSensitive,
-    }
-}
-
-fn str_deliv_state(s: &str) -> DeliveryState {
-    match s {
-        "sent" => DeliveryState::Sent,
-        "acked" => DeliveryState::Acked,
-        "failed" => DeliveryState::Failed,
-        "expired" => DeliveryState::Expired,
-        _ => DeliveryState::Queued,
-    }
-}
-
-impl SqliteStore {
-    /// Atomically claim due pending reminders, create deduplicated notifications,
-    /// and fan out queued deliveries to all enabled channels.
-    pub async fn claim_due_reminders(
+#[async_trait]
+impl NotificationRepo for SqliteStore {
+    async fn list_due_pending_reminders(
         &self,
         now: Timestamp,
-        missed_grace_minutes: i64,
-        settings: &Settings,
         limit: u32,
-    ) -> Result<Vec<NotificationId>, AppError> {
+    ) -> Result<Vec<PendingReminderRow>, AppError> {
         let rows = sqlx::query(
             "SELECT id, item_id, trigger_type, minutes, at, fire_at, is_snooze \
              FROM reminders WHERE state = 'pending' AND fire_at <= ? ORDER BY fire_at ASC LIMIT ?",
@@ -71,126 +29,106 @@ impl SqliteStore {
         .fetch_all(&self.pool)
         .await?;
 
-        if rows.is_empty() {
-            return Ok(vec![]);
-        }
-
-        let grace_ms = missed_grace_minutes * 60_000;
-        let enabled_channels: Vec<String> =
-            sqlx::query_scalar("SELECT id FROM channels WHERE enabled = 1")
-                .fetch_all(&self.pool)
-                .await?;
-
-        let mut created_ids = Vec::new();
+        let mut out = Vec::with_capacity(rows.len());
         for row in rows {
-            let rem_id: String = row.get("id");
-            let item_id_str: String = row.get("item_id");
-            let fire_ms: i64 = row.get("fire_at");
-            let is_snooze = row.get::<i64, _>("is_snooze") != 0;
-
-            let item_id: ItemId = match item_id_str.parse() {
-                Ok(id) => id,
-                Err(_) => continue,
-            };
-            let item = match self.get_item(item_id).await {
-                Ok(it) => it,
-                Err(_) => continue,
-            };
-
-            // If item is done or deleted, cancel reminder instead of notifying
-            if item.status != ItemStatus::Open || item.deleted_at.is_some() {
-                sqlx::query("UPDATE reminders SET state = 'cancelled' WHERE id = ?")
-                    .bind(&rem_id)
-                    .execute(&self.pool)
-                    .await?;
-                continue;
-            }
-
-            // If older than grace period, mark missed
-            if now.as_millisecond() - fire_ms > grace_ms {
-                sqlx::query("UPDATE reminders SET state = 'missed' WHERE id = ?")
-                    .bind(&rem_id)
-                    .execute(&self.pool)
-                    .await?;
-                continue;
-            }
-
-            let delayed = now.as_millisecond() - fire_ms > 120_000;
+            let id: ReminderId = row
+                .get::<String, _>("id")
+                .parse()
+                .map_err(|e| AppError::Internal(format!("invalid reminder id: {e}")))?;
+            let item_id: ItemId = row
+                .get::<String, _>("item_id")
+                .parse()
+                .map_err(|e| AppError::Internal(format!("invalid item id: {e}")))?;
             let trigger = if row.get::<String, _>("trigger_type") == "before" {
                 Trigger::Before {
                     minutes: row.get::<i64, _>("minutes") as u32,
                 }
             } else {
                 Trigger::At {
-                    at: Timestamp::from_millisecond(row.get::<i64, _>("at"))
-                        .unwrap_or(now),
+                    at: Timestamp::from_millisecond(row.get::<i64, _>("at")).unwrap_or(now),
                 }
             };
-
-            let level = notification_level_for_item(&item);
-            let (title, body) =
-                build_notification_text(&item, &trigger, is_snooze, delayed, &settings.timezone);
-            let fire_at = Timestamp::from_millisecond(fire_ms).unwrap_or(now);
-            let next_attempt = next_allowed_delivery_time(
-                now,
-                level,
-                &settings.quiet_hours,
-                &settings.timezone,
-            );
-
-            let mut tx = self.pool.begin().await?;
-            let claimed = sqlx::query(
-                "UPDATE reminders SET state = 'fired' WHERE id = ? AND state = 'pending'",
-            )
-            .bind(&rem_id)
-            .execute(&mut *tx)
-            .await?;
-            if claimed.rows_affected() == 0 {
-                tx.rollback().await?;
-                continue;
-            }
-
-            let notif_id = NotificationId::new();
-            let notif_id_str = notif_id.to_string();
-            let inserted = sqlx::query(
-                "INSERT OR IGNORE INTO notifications(id, item_id, reminder_id, title, body, level, fire_at, created_at) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            )
-            .bind(&notif_id_str)
-            .bind(&item_id_str)
-            .bind(&rem_id)
-            .bind(&title)
-            .bind(&body)
-            .bind(level_str(level))
-            .bind(fire_at.as_millisecond())
-            .bind(now.as_millisecond())
-            .execute(&mut *tx)
-            .await?;
-
-            if inserted.rows_affected() > 0 {
-                for ch_id in &enabled_channels {
-                    let deliv_id = Uuid::now_v7().to_string();
-                    sqlx::query(
-                        "INSERT OR IGNORE INTO deliveries(id, notification_id, channel_id, state, attempts, next_attempt_at, updated_at) \
-                         VALUES (?, ?, ?, 'queued', 0, ?, ?)",
-                    )
-                    .bind(&deliv_id)
-                    .bind(&notif_id_str)
-                    .bind(ch_id)
-                    .bind(next_attempt.as_millisecond())
-                    .bind(now.as_millisecond())
-                    .execute(&mut *tx)
-                    .await?;
-                }
-                created_ids.push(notif_id);
-            }
-            tx.commit().await?;
+            let fire_at = Timestamp::from_millisecond(row.get::<i64, _>("fire_at")).unwrap_or(now);
+            out.push(PendingReminderRow {
+                id,
+                item_id,
+                trigger,
+                fire_at,
+                is_snooze: row.get::<i64, _>("is_snooze") != 0,
+            });
         }
-
-        Ok(created_ids)
+        Ok(out)
     }
 
-    pub async fn next_pending_reminder_fire_at(&self) -> Result<Option<Timestamp>, AppError> {
+    async fn set_reminder_state(
+        &self,
+        reminder_id: ReminderId,
+        state: ReminderState,
+    ) -> Result<(), AppError> {
+        sqlx::query("UPDATE reminders SET state = ? WHERE id = ?")
+            .bind(rem_state_str(state))
+            .bind(reminder_id.to_string())
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    async fn claim_reminder_and_enqueue(
+        &self,
+        claim: &ClaimedNotification,
+        channel_ids: &[ChannelId],
+        now: Timestamp,
+    ) -> Result<bool, AppError> {
+        let mut tx = self.pool.begin().await?;
+        let claimed = sqlx::query(
+            "UPDATE reminders SET state = 'fired' WHERE id = ? AND state = 'pending'",
+        )
+        .bind(claim.reminder_id.to_string())
+        .execute(&mut *tx)
+        .await?;
+        if claimed.rows_affected() == 0 {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+
+        let notif_id_str = claim.notification_id.to_string();
+        let inserted = sqlx::query(
+            "INSERT OR IGNORE INTO notifications(id, item_id, reminder_id, title, body, level, fire_at, created_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&notif_id_str)
+        .bind(claim.item_id.to_string())
+        .bind(claim.reminder_id.to_string())
+        .bind(&claim.title)
+        .bind(&claim.body)
+        .bind(level_str(claim.level))
+        .bind(claim.fire_at.as_millisecond())
+        .bind(now.as_millisecond())
+        .execute(&mut *tx)
+        .await?;
+
+        let created = inserted.rows_affected() > 0;
+        if created {
+            for ch_id in channel_ids {
+                let deliv_id = Uuid::now_v7().to_string();
+                sqlx::query(
+                    "INSERT OR IGNORE INTO deliveries(id, notification_id, channel_id, state, attempts, next_attempt_at, updated_at) \
+                     VALUES (?, ?, ?, 'queued', 0, ?, ?)",
+                )
+                .bind(&deliv_id)
+                .bind(&notif_id_str)
+                .bind(ch_id.to_string())
+                .bind(claim.next_attempt_at.as_millisecond())
+                .bind(now.as_millisecond())
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        tx.commit().await?;
+        Ok(created)
+    }
+
+    async fn next_pending_reminder_fire_at(&self) -> Result<Option<Timestamp>, AppError> {
         let ms: Option<i64> = sqlx::query_scalar(
             "SELECT MIN(fire_at) FROM reminders WHERE state = 'pending' AND fire_at IS NOT NULL",
         )
@@ -201,7 +139,7 @@ impl SqliteStore {
             .map_err(|e| AppError::Internal(e.to_string()))
     }
 
-    pub async fn list_due_deliveries(
+    async fn list_due_deliveries(
         &self,
         now: Timestamp,
         limit: u32,
@@ -243,7 +181,7 @@ impl SqliteStore {
         Ok(out)
     }
 
-    pub async fn update_delivery(
+    async fn update_delivery(
         &self,
         delivery_id: &str,
         state: &str,
@@ -267,7 +205,7 @@ impl SqliteStore {
         Ok(())
     }
 
-    pub async fn list_notifications(&self, limit: u32) -> Result<Vec<Notification>, AppError> {
+    async fn list_notifications(&self, limit: u32) -> Result<Vec<Notification>, AppError> {
         let rows = sqlx::query(
             "SELECT id, item_id, title, body, level, fire_at, created_at \
              FROM notifications ORDER BY created_at DESC LIMIT ?",
@@ -302,7 +240,11 @@ impl SqliteStore {
                 } else {
                     None
                 },
-                acked_at: if state == DeliveryState::Acked { upd } else { None },
+                acked_at: if state == DeliveryState::Acked {
+                    upd
+                } else {
+                    None
+                },
             });
         }
 
@@ -332,7 +274,7 @@ impl SqliteStore {
         Ok(out)
     }
 
-    pub async fn ack_notification(
+    async fn ack_notification(
         &self,
         id: NotificationId,
         req: &AckRequest,
@@ -350,10 +292,10 @@ impl SqliteStore {
         Ok(())
     }
 
-    pub async fn snooze_notification(
+    async fn snooze_notification(
         &self,
         id: NotificationId,
-        minutes: u32,
+        fire_at: Timestamp,
         now: Timestamp,
     ) -> Result<(), AppError> {
         let item_id_str: Option<String> =
@@ -366,7 +308,7 @@ impl SqliteStore {
             return Err(AppError::NotFound("通知或其关联条目不存在".into()));
         };
 
-        let fire_ms = now.as_millisecond() + (minutes.clamp(1, 1440) as i64) * 60_000;
+        let fire_ms = fire_at.as_millisecond();
         let rid = ReminderId::new();
         sqlx::query(
             "INSERT INTO reminders(id, item_id, trigger_type, at, fire_at, state, is_snooze, created_at) \

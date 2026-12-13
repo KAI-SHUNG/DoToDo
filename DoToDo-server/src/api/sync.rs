@@ -33,11 +33,5 @@ pub async fn sync_changes(
     _auth: AuthSession,
     Query(q): Query<SyncQuery>,
 ) -> Result<Json<SyncResponse>, AppError> {
-    let (changes, next_rev, has_more) = state.store.sync_changes(q.since, q.limit).await?;
-    Ok(Json(SyncResponse {
-        changes,
-        next_rev,
-        has_more,
-        server_time: state.clock.now(),
-    }))
+    Ok(Json(state.items.sync_changes(q.since, q.limit).await?))
 }

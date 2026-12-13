@@ -583,21 +583,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "dotodo-quickadd"
-version = "0.1.0"
-dependencies = [
- "dotodo-protocol",
- "jiff",
- "serde",
-]
-
-[[package]]
 name = "dotodo-ui"
 version = "0.1.0"
 dependencies = [
  "async-trait",
  "dotodo-protocol",
- "dotodo-quickadd",
  "jiff",
  "leptos",
  "thiserror 2.0.21",
@@ -611,7 +601,6 @@ dependencies = [
  "console_error_panic_hook",
  "dotodo-client",
  "dotodo-protocol",
- "dotodo-quickadd",
  "dotodo-ui",
  "gloo-net",
  "jiff",

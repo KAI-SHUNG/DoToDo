@@ -1,19 +1,6 @@
 use dotodo_protocol::{
-    DefaultReminders, ItemKind, Schedule, Settings, Timestamp, Trigger,
+    DefaultReminders, ItemKind, Schedule, Settings, Timestamp, Trigger, build_timestamp,
 };
-use jiff::civil::{DateTime, Time};
-use jiff::tz::TimeZone;
-
-/// Parse `"HH:MM"` into a `jiff::civil::Time`, falling back to `09:00`.
-pub fn parse_hhmm(s: &str) -> Time {
-    if let Some((h_str, m_str)) = s.split_once(':')
-        && let (Ok(h), Ok(m)) = (h_str.parse::<i8>(), m_str.parse::<i8>())
-        && let Ok(t) = Time::new(h, m, 0, 0)
-    {
-        return t;
-    }
-    Time::new(9, 0, 0, 0).expect("valid fallback time")
-}
 
 /// Compute absolute `fire_at` for a reminder trigger given the item's schedule and global settings.
 pub fn compute_fire_at(
@@ -36,14 +23,8 @@ fn base_timestamp(schedule: &Schedule, settings: &Settings) -> Option<Timestamp>
         Schedule::Datetime { at, .. } => Some(*at),
         Schedule::TimeRange { start, .. } => Some(*start),
         Schedule::Date { date } | Schedule::DateRange { start: date, .. } => {
-            let zone = settings
-                .timezone
-                .to_time_zone()
-                .unwrap_or_else(|_| TimeZone::UTC);
-            let time = parse_hhmm(&settings.all_day_reminder_time);
-            let dt = DateTime::from_parts(date.inner(), time);
-            let zoned = zone.to_ambiguous_zoned(dt).compatible().ok()?;
-            Some(Timestamp(zoned.timestamp()))
+            build_timestamp(*date, &settings.all_day_reminder_time, &settings.timezone)
+                .or_else(|| build_timestamp(*date, "09:00", &settings.timezone))
         }
     }
 }

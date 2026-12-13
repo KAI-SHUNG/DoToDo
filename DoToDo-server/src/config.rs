@@ -131,6 +131,8 @@ pub struct NotifyConfig {
     pub desktop_offline_ttl_hours: i64,
     #[serde(default)]
     pub bark: BarkNotifyConfig,
+    #[serde(default)]
+    pub webhook: WebhookNotifyConfig,
 }
 
 impl Default for NotifyConfig {
@@ -141,6 +143,7 @@ impl Default for NotifyConfig {
             desktop_ack_timeout_secs: 30,
             desktop_offline_ttl_hours: 12,
             bark: BarkNotifyConfig::default(),
+            webhook: WebhookNotifyConfig::default(),
         }
     }
 }
@@ -157,6 +160,17 @@ impl Default for BarkNotifyConfig {
             default_server: "https://api.day.app".to_string(),
             timeout_secs: 10,
         }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WebhookNotifyConfig {
+    pub timeout_secs: u64,
+}
+
+impl Default for WebhookNotifyConfig {
+    fn default() -> Self {
+        Self { timeout_secs: 10 }
     }
 }
 

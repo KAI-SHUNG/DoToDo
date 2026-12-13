@@ -47,3 +47,43 @@ pub enum SseEvent {
         session_id: SessionId,
     },
 }
+
+impl SseEvent {
+    /// Canonical SSE `event:` field name matching serde's `rename_all = "snake_case"`.
+    pub fn event_name(&self) -> &'static str {
+        match self {
+            SseEvent::Hello { .. } => "hello",
+            SseEvent::Changed { .. } => "changed",
+            SseEvent::Notification { .. } => "notification",
+            SseEvent::SettingsChanged { .. } => "settings_changed",
+            SseEvent::SessionRevoked { .. } => "session_revoked",
+        }
+    }
+
+    /// Serialize the event's `data` payload directly from serde without duplicating field mappings.
+    pub fn payload_json(&self) -> Result<String, serde_json::Error> {
+        let val = serde_json::to_value(self)?;
+        serde_json::to_string(&val["data"])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sse_event_name_and_payload_roundtrip() {
+        let sid = SessionId::new();
+        let ev = SseEvent::SessionRevoked { session_id: sid };
+        assert_eq!(ev.event_name(), "session_revoked");
+        let payload = ev.payload_json().unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(parsed["session_id"], sid.to_string());
+
+        let ts: Timestamp = "2026-12-12T10:00:00+08:00".parse().unwrap();
+        let ev2 = SseEvent::SettingsChanged { updated_at: ts };
+        assert_eq!(ev2.event_name(), "settings_changed");
+        let payload2 = ev2.payload_json().unwrap();
+        assert!(payload2.contains("updated_at"));
+    }
+}

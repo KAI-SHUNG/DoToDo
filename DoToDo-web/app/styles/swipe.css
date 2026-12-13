@@ -1,0 +1,41 @@
+/* Two-stage left-swipe container */
+
+.swipe-row-wrap {
+  position: relative;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border-row);
+}
+
+.swipe-row-wrap:last-child {
+  border-bottom: none;
+}
+
+.swipe-delete-bg {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--text-danger);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  transition: width 120ms var(--ease-out);
+}
+
+.swipe-delete-btn {
+  width: 76px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: #ffffff;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.swipe-row-fg {
+  position: relative;
+  background: var(--bg-card);
+  touch-action: pan-y;
+}

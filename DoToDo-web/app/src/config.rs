@@ -31,13 +31,4 @@ impl RuntimeConfig {
         }
         resp.json::<RuntimeConfig>().await.unwrap_or_default()
     }
-
-    /// Base URL without the trailing `/api/v1` suffix, suitable for `DoToDoClient::new`.
-    pub fn client_origin(&self) -> String {
-        let trimmed = self.api_base.trim_end_matches('/');
-        trimmed
-            .strip_suffix("/api/v1")
-            .unwrap_or(trimmed)
-            .to_string()
-    }
 }

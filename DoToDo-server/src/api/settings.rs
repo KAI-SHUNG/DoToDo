@@ -2,7 +2,7 @@ use crate::api::extract::AuthSession;
 use crate::error::AppError;
 use crate::state::AppState;
 use axum::{Json, extract::State};
-use dotodo_protocol::{PatchSettings, Settings, SseEvent};
+use dotodo_protocol::{PatchSettings, Settings};
 
 #[utoipa::path(
     get,
@@ -13,9 +13,7 @@ pub async fn get_settings(
     State(state): State<AppState>,
     _auth: AuthSession,
 ) -> Result<Json<Settings>, AppError> {
-    let now = state.clock.now();
-    let s = state.store.get_settings(now).await?;
-    Ok(Json(s))
+    Ok(Json(state.settings.get_settings().await?))
 }
 
 #[utoipa::path(
@@ -30,11 +28,5 @@ pub async fn patch_settings(
     Json(patch): Json<PatchSettings>,
 ) -> Result<Json<Settings>, AppError> {
     auth.require_non_api()?;
-    let now = state.clock.now();
-    let s = state.store.patch_settings(patch, now).await?;
-    state.hub.publish_all(SseEvent::SettingsChanged {
-        updated_at: s.updated_at,
-    });
-    state.scheduler_wake.notify_one();
-    Ok(Json(s))
+    Ok(Json(state.settings.patch_settings(patch).await?))
 }

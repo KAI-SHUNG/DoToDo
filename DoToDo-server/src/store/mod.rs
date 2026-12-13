@@ -1,9 +1,13 @@
 pub mod channels;
 pub mod idempotency;
 pub mod items;
+pub mod mapping;
 pub mod notifications;
 pub mod sessions;
 pub mod settings;
+pub mod traits;
+
+pub use traits::*;
 
 use crate::error::AppError;
 use sqlx::{
@@ -65,11 +69,6 @@ impl SqliteStore {
         Ok(())
     }
 
-    pub async fn ping(&self) -> Result<(), AppError> {
-        sqlx::query("SELECT 1").execute(&self.pool).await?;
-        Ok(())
-    }
-
     pub async fn get_kv_i64(&self, key: &str) -> Result<i64, AppError> {
         let val: String = sqlx::query_scalar("SELECT value FROM kv WHERE key = ?")
             .bind(key)
@@ -79,16 +78,8 @@ impl SqliteStore {
             .map_err(|e| AppError::Internal(format!("invalid kv int {key}: {e}")))
     }
 
-    pub async fn current_rev(&self) -> Result<u64, AppError> {
-        Ok(self.get_kv_i64("current_rev").await?.max(0) as u64)
-    }
-
     pub async fn min_available_rev(&self) -> Result<u64, AppError> {
         Ok(self.get_kv_i64("min_available_rev").await?.max(0) as u64)
-    }
-
-    pub async fn password_epoch(&self) -> Result<i64, AppError> {
-        self.get_kv_i64("password_epoch").await
     }
 
     pub async fn bump_password_epoch(&self) -> Result<i64, AppError> {

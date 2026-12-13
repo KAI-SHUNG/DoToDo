@@ -48,6 +48,22 @@ if [ -d "$ROOT_DIR/DoToDo-shared" ]; then
     "$ROOT_DIR/DoToDo-shared/crates/dotodo-quickadd/Cargo.toml"
 fi
 
+# 5. Architectural layer boundary checks (no contract penetration)
+if [ -d "$ROOT_DIR/DoToDo-web/app/src/pages" ]; then
+  mapfile -t WEB_PAGES < <(find "$ROOT_DIR/DoToDo-web/app/src/pages" -name "*.rs")
+  check_forbidden "web-pages-boundary" "dotodo_client|\.client\(\)|web_sys::TouchEvent|scroll_top|jiff::|save_snapshot" "${WEB_PAGES[@]}"
+fi
+
+if [ -d "$ROOT_DIR/DoToDo-server/src/store" ]; then
+  mapfile -t SERVER_STORE < <(find "$ROOT_DIR/DoToDo-server/src/store" -name "*.rs")
+  check_forbidden "server-store-boundary" "SecretBox|redact_secret|build_notification_text|next_allowed_delivery_time|validate_new_item" "${SERVER_STORE[@]}"
+fi
+
+if [ -d "$ROOT_DIR/DoToDo-server/src/api" ]; then
+  mapfile -t SERVER_API < <(find "$ROOT_DIR/DoToDo-server/src/api" -name "*.rs")
+  check_forbidden "server-api-boundary" "hub\.publish_all|list_all_items|filter_view" "${SERVER_API[@]}"
+fi
+
 if [ "$FAILED" -ne 0 ]; then
   echo "Decoupling check FAILED."
   exit 1

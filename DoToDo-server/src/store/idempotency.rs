@@ -1,5 +1,7 @@
 use crate::error::AppError;
 use crate::store::SqliteStore;
+use crate::store::traits::IdempotencyRepo;
+use async_trait::async_trait;
 use dotodo_protocol::{SessionId, Timestamp};
 use sha2::{Digest, Sha256};
 
@@ -15,8 +17,9 @@ pub fn hash_request_body(body: &[u8]) -> Vec<u8> {
     h.finalize().to_vec()
 }
 
-impl SqliteStore {
-    pub async fn check_idempotency(
+#[async_trait]
+impl IdempotencyRepo for SqliteStore {
+    async fn check_idempotency(
         &self,
         session_id: SessionId,
         key: &str,
@@ -48,7 +51,7 @@ impl SqliteStore {
         })
     }
 
-    pub async fn save_idempotency(
+    async fn save_idempotency(
         &self,
         session_id: SessionId,
         key: &str,

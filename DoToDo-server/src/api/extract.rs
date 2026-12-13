@@ -1,6 +1,6 @@
 use crate::error::AppError;
 use crate::state::AppState;
-use crate::store::sessions::AuthSessionRecord;
+use crate::store::traits::StoredSessionRecord;
 use axum::{
     extract::FromRequestParts,
     http::{HeaderMap, header, request::Parts},
@@ -8,7 +8,7 @@ use axum::{
 use dotodo_protocol::SessionKind;
 
 #[derive(Debug, Clone)]
-pub struct AuthSession(pub AuthSessionRecord);
+pub struct AuthSession(pub StoredSessionRecord);
 
 impl AuthSession {
     pub fn require_non_api(&self) -> Result<(), AppError> {
@@ -17,6 +17,13 @@ impl AuthSession {
         }
         Ok(())
     }
+}
+
+pub async fn authenticate_bearer_token(
+    state: &AppState,
+    token: &str,
+) -> Result<StoredSessionRecord, AppError> {
+    state.auth.authenticate_bearer_token(token).await
 }
 
 impl FromRequestParts<AppState> for AuthSession {
@@ -36,17 +43,7 @@ impl FromRequestParts<AppState> for AuthSession {
             .strip_prefix("Bearer ")
             .ok_or_else(|| AppError::Unauthorized("Authorization 格式必须为 Bearer <token>".into()))?;
 
-        let now = state.clock.now();
-        let sess = state
-            .store
-            .find_valid_session_by_token(token, now, state.config.auth.session_ttl_days)
-            .await?
-            .ok_or_else(|| AppError::Unauthorized("令牌无效或已过期".into()))?;
-
-        if let Err(retry_after_secs) = state.session_limiter.check_and_take(&sess.id.to_string()) {
-            return Err(AppError::RateLimited { retry_after_secs });
-        }
-
+        let sess = authenticate_bearer_token(state, token).await?;
         Ok(AuthSession(sess))
     }
 }
@@ -77,10 +74,9 @@ pub fn parse_idempotency_key(headers: &HeaderMap) -> Option<String> {
 pub fn extract_client_ip(headers: &HeaderMap, trusted_proxies: &[String]) -> String {
     if !trusted_proxies.is_empty()
         && let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
+        && let Some(first) = xff.split(',').next().map(str::trim).filter(|s| !s.is_empty())
     {
-        if let Some(first) = xff.split(',').next().map(str::trim).filter(|s| !s.is_empty()) {
-            return first.to_string();
-        }
+        return first.to_string();
     }
     "127.0.0.1".to_string()
 }

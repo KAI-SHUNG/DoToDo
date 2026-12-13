@@ -1,266 +1,134 @@
 use crate::error::AppError;
-use crate::security::{SecretBox, redact_secret};
 use crate::store::SqliteStore;
-use dotodo_protocol::{
-    Channel, ChannelConfig, ChannelId, ChannelType, LastDelivery, NewChannel, PatchChannel,
-    SessionId, Timestamp, validate_channel,
-};
+use crate::store::mapping::{ch_type_str, str_ch_type};
+use crate::store::traits::{ChannelRepo, NewStoredChannel, StoredChannel};
+use async_trait::async_trait;
+use dotodo_protocol::{ChannelId, LastDelivery, SessionId, Timestamp};
 use sqlx::Row;
 
-fn ch_type_str(t: ChannelType) -> &'static str {
-    match t {
-        ChannelType::Bark => "bark",
-        ChannelType::Desktop => "desktop",
-        ChannelType::Webhook => "webhook",
-    }
-}
+const SELECT_CHANNEL_WITH_LAST_DELIVERY: &str = "\
+SELECT c.id, c.type, c.name, c.enabled, c.config, c.session_id, c.created_at, \
+       ld.state AS ld_state, ld.last_error AS ld_error, ld.updated_at AS ld_at \
+FROM channels c \
+LEFT JOIN ( \
+    SELECT channel_id, state, last_error, updated_at, \
+           ROW_NUMBER() OVER (PARTITION BY channel_id ORDER BY updated_at DESC) AS rn \
+    FROM deliveries \
+) ld ON ld.channel_id = c.id AND ld.rn = 1";
 
-fn str_ch_type(s: &str) -> ChannelType {
-    match s {
-        "bark" => ChannelType::Bark,
-        "desktop" => ChannelType::Desktop,
-        _ => ChannelType::Webhook,
-    }
-}
+fn row_to_stored_channel(row: &sqlx::sqlite::SqliteRow) -> Result<StoredChannel, AppError> {
+    let id_str: String = row.get("id");
+    let id: ChannelId = id_str
+        .parse()
+        .map_err(|e| AppError::Internal(format!("invalid channel id: {e}")))?;
+    let kind = str_ch_type(row.get::<String, _>("type").as_str());
+    let sess_str: Option<String> = row.get("session_id");
+    let session_id = sess_str
+        .map(|s| s.parse::<SessionId>())
+        .transpose()
+        .map_err(|e| AppError::Internal(e.to_string()))?;
 
-fn encrypt_config(cfg: &ChannelConfig, aad: &[u8], sb: &SecretBox) -> Result<String, AppError> {
-    let mut cloned = cfg.clone();
-    match &mut cloned {
-        ChannelConfig::Bark(b) => {
-            b.device_key = sb
-                .encrypt(&b.device_key, aad)
-                .map_err(AppError::Internal)?;
-            if let Some(enc) = &mut b.encryption {
-                enc.key = sb.encrypt(&enc.key, aad).map_err(AppError::Internal)?;
-            }
-        }
-        ChannelConfig::Webhook(w) => {
-            if let Some(sec) = &mut w.secret {
-                *sec = sb.encrypt(sec, aad).map_err(AppError::Internal)?;
-            }
-        }
-        ChannelConfig::Desktop(_) => {}
-    }
-    serde_json::to_string(&cloned).map_err(|e| AppError::Internal(e.to_string()))
-}
-
-fn decrypt_config(
-    kind: ChannelType,
-    raw: &str,
-    aad: &[u8],
-    sb: &SecretBox,
-) -> Result<ChannelConfig, AppError> {
-    let mut cfg: ChannelConfig = match kind {
-        ChannelType::Bark => ChannelConfig::Bark(
-            serde_json::from_str(raw).map_err(|e| AppError::Internal(e.to_string()))?,
-        ),
-        ChannelType::Desktop => ChannelConfig::Desktop(
-            serde_json::from_str(raw).unwrap_or_default(),
-        ),
-        ChannelType::Webhook => ChannelConfig::Webhook(
-            serde_json::from_str(raw).map_err(|e| AppError::Internal(e.to_string()))?,
-        ),
-    };
-
-    match &mut cfg {
-        ChannelConfig::Bark(b) => {
-            b.device_key = sb
-                .decrypt(&b.device_key, aad)
-                .map_err(AppError::Internal)?;
-            if let Some(enc) = &mut b.encryption {
-                enc.key = sb.decrypt(&enc.key, aad).map_err(AppError::Internal)?;
-            }
-        }
-        ChannelConfig::Webhook(w) => {
-            if let Some(sec) = &mut w.secret {
-                *sec = sb.decrypt(sec, aad).map_err(AppError::Internal)?;
-            }
-        }
-        ChannelConfig::Desktop(_) => {}
-    }
-    Ok(cfg)
-}
-
-pub fn redact_channel_config(cfg: &ChannelConfig) -> ChannelConfig {
-    let mut cloned = cfg.clone();
-    match &mut cloned {
-        ChannelConfig::Bark(b) => {
-            b.device_key = redact_secret(&b.device_key);
-            if let Some(enc) = &mut b.encryption {
-                enc.key = redact_secret(&enc.key);
-            }
-        }
-        ChannelConfig::Webhook(w) => {
-            if let Some(sec) = &mut w.secret {
-                *sec = redact_secret(sec);
-            }
-        }
-        ChannelConfig::Desktop(_) => {}
-    }
-    cloned
-}
-
-impl SqliteStore {
-    async fn last_delivery_for_channel(
-        &self,
-        channel_id: &str,
-    ) -> Result<Option<LastDelivery>, AppError> {
-        let row = sqlx::query(
-            "SELECT state, last_error, updated_at FROM deliveries \
-             WHERE channel_id = ? ORDER BY updated_at DESC LIMIT 1",
-        )
-        .bind(channel_id)
-        .fetch_optional(&self.pool)
-        .await?;
-
-        let Some(row) = row else {
-            return Ok(None);
-        };
-        let state: String = row.get("state");
-        Ok(Some(LastDelivery {
-            at: Timestamp::from_millisecond(row.get("updated_at"))
+    let ld_state: Option<String> = row.get("ld_state");
+    let ld_at: Option<i64> = row.get("ld_at");
+    let last_delivery = match (ld_state, ld_at) {
+        (Some(state), Some(at_ms)) => Some(LastDelivery {
+            at: Timestamp::from_millisecond(at_ms)
                 .map_err(|e| AppError::Internal(e.to_string()))?,
             ok: matches!(state.as_str(), "sent" | "acked"),
-            error: row.get("last_error"),
-        }))
+            error: row.get("ld_error"),
+        }),
+        _ => None,
+    };
+
+    Ok(StoredChannel {
+        id,
+        kind,
+        name: row.get("name"),
+        enabled: row.get::<i64, _>("enabled") != 0,
+        encrypted_config_json: row.get("config"),
+        session_id,
+        last_delivery,
+        created_at: Timestamp::from_millisecond(row.get("created_at"))
+            .map_err(|e| AppError::Internal(e.to_string()))?,
+    })
+}
+
+#[async_trait]
+impl ChannelRepo for SqliteStore {
+    async fn list_channels(&self) -> Result<Vec<StoredChannel>, AppError> {
+        let sql = format!("{SELECT_CHANNEL_WITH_LAST_DELIVERY} ORDER BY c.created_at ASC");
+        let rows = sqlx::query(&sql).fetch_all(&self.pool).await?;
+        rows.iter().map(row_to_stored_channel).collect()
     }
 
-    pub async fn list_channels(
-        &self,
-        sb: &SecretBox,
-        redact: bool,
-    ) -> Result<Vec<Channel>, AppError> {
-        let rows = sqlx::query("SELECT * FROM channels ORDER BY created_at ASC")
-            .fetch_all(&self.pool)
-            .await?;
-
-        let mut out = Vec::with_capacity(rows.len());
-        for row in rows {
-            let id_str: String = row.get("id");
-            let id: ChannelId = id_str
-                .parse()
-                .map_err(|e| AppError::Internal(format!("invalid channel id: {e}")))?;
-            let kind = str_ch_type(row.get::<String, _>("type").as_str());
-            let raw_cfg: String = row.get("config");
-            let dec = decrypt_config(kind, &raw_cfg, id_str.as_bytes(), sb)?;
-            let config = if redact {
-                redact_channel_config(&dec)
-            } else {
-                dec
-            };
-            let sess_str: Option<String> = row.get("session_id");
-            let session_id = sess_str
-                .map(|s| s.parse::<SessionId>())
-                .transpose()
-                .map_err(|e| AppError::Internal(e.to_string()))?;
-            let last_delivery = self.last_delivery_for_channel(&id_str).await?;
-
-            out.push(Channel {
-                id,
-                kind,
-                name: row.get("name"),
-                enabled: row.get::<i64, _>("enabled") != 0,
-                config,
-                session_id,
-                last_delivery,
-                created_at: Timestamp::from_millisecond(row.get("created_at"))
-                    .map_err(|e| AppError::Internal(e.to_string()))?,
-            });
-        }
-        Ok(out)
+    async fn get_channel(&self, id: ChannelId) -> Result<StoredChannel, AppError> {
+        let sql = format!("{SELECT_CHANNEL_WITH_LAST_DELIVERY} WHERE c.id = ?");
+        let row = sqlx::query(&sql)
+            .bind(id.to_string())
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| AppError::NotFound("通道不存在".into()))?;
+        row_to_stored_channel(&row)
     }
 
-    pub async fn get_channel(
+    async fn find_desktop_channel_by_session(
         &self,
-        id: ChannelId,
-        sb: &SecretBox,
-        redact: bool,
-    ) -> Result<Channel, AppError> {
-        let all = self.list_channels(sb, redact).await?;
-        all.into_iter()
-            .find(|c| c.id == id)
-            .ok_or_else(|| AppError::NotFound("通道不存在".into()))
-    }
-
-    pub async fn create_channel(
-        &self,
-        input: NewChannel,
         session_id: SessionId,
-        sb: &SecretBox,
-        now: Timestamp,
-    ) -> Result<Channel, AppError> {
-        validate_channel(&input)?;
-
-        // Desktop channels are uniquely bound to session_id (idempotent)
-        let bound_session = if input.kind == ChannelType::Desktop {
-            let existing_id: Option<String> = sqlx::query_scalar(
-                "SELECT id FROM channels WHERE session_id = ? AND type = 'desktop'",
-            )
+    ) -> Result<Option<StoredChannel>, AppError> {
+        let sql = format!(
+            "{SELECT_CHANNEL_WITH_LAST_DELIVERY} WHERE c.session_id = ? AND c.type = 'desktop'"
+        );
+        let row = sqlx::query(&sql)
             .bind(session_id.to_string())
             .fetch_optional(&self.pool)
             .await?;
-            if let Some(eid) = existing_id {
-                let cid: ChannelId = eid
-                    .parse()
-                    .map_err(|e| AppError::Internal(format!("invalid channel id: {e}")))?;
-                return self.get_channel(cid, sb, true).await;
-            }
-            Some(session_id.to_string())
-        } else {
-            None
-        };
+        row.as_ref().map(row_to_stored_channel).transpose()
+    }
 
-        let id = ChannelId::new();
-        let id_str = id.to_string();
-        let enc_cfg = encrypt_config(&input.config, id_str.as_bytes(), sb)?;
-
+    async fn insert_channel(&self, rec: &NewStoredChannel) -> Result<StoredChannel, AppError> {
         sqlx::query(
             "INSERT INTO channels(id, type, name, enabled, config, session_id, created_at, updated_at) \
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(&id_str)
-        .bind(ch_type_str(input.kind))
-        .bind(input.name.trim())
-        .bind(if input.enabled { 1i64 } else { 0 })
-        .bind(&enc_cfg)
-        .bind(&bound_session)
-        .bind(now.as_millisecond())
-        .bind(now.as_millisecond())
+        .bind(rec.id.to_string())
+        .bind(ch_type_str(rec.kind))
+        .bind(rec.name.trim())
+        .bind(if rec.enabled { 1i64 } else { 0 })
+        .bind(&rec.encrypted_config_json)
+        .bind(rec.session_id.map(|s| s.to_string()))
+        .bind(rec.now.as_millisecond())
+        .bind(rec.now.as_millisecond())
         .execute(&self.pool)
         .await?;
 
-        self.get_channel(id, sb, true).await
+        self.get_channel(rec.id).await
     }
 
-    pub async fn patch_channel(
+    async fn update_channel(
         &self,
         id: ChannelId,
-        patch: PatchChannel,
-        sb: &SecretBox,
+        name: &str,
+        enabled: bool,
+        encrypted_config_json: &str,
         now: Timestamp,
-    ) -> Result<Channel, AppError> {
-        let current = self.get_channel(id, sb, false).await?;
-        let new_name = patch.name.unwrap_or(current.name);
-        let new_enabled = patch.enabled.unwrap_or(current.enabled);
-        let new_config = patch.config.unwrap_or(current.config);
-
-        let id_str = id.to_string();
-        let enc_cfg = encrypt_config(&new_config, id_str.as_bytes(), sb)?;
-        sqlx::query(
+    ) -> Result<StoredChannel, AppError> {
+        let res = sqlx::query(
             "UPDATE channels SET name = ?, enabled = ?, config = ?, updated_at = ? WHERE id = ?",
         )
-        .bind(new_name.trim())
-        .bind(if new_enabled { 1i64 } else { 0 })
-        .bind(&enc_cfg)
+        .bind(name.trim())
+        .bind(if enabled { 1i64 } else { 0 })
+        .bind(encrypted_config_json)
         .bind(now.as_millisecond())
-        .bind(&id_str)
+        .bind(id.to_string())
         .execute(&self.pool)
         .await?;
-
-        self.get_channel(id, sb, true).await
+        if res.rows_affected() == 0 {
+            return Err(AppError::NotFound("通道不存在".into()));
+        }
+        self.get_channel(id).await
     }
 
-    pub async fn delete_channel(&self, id: ChannelId) -> Result<(), AppError> {
+    async fn delete_channel(&self, id: ChannelId) -> Result<(), AppError> {
         let res = sqlx::query("DELETE FROM channels WHERE id = ?")
             .bind(id.to_string())
             .execute(&self.pool)
@@ -269,5 +137,33 @@ impl SqliteStore {
             return Err(AppError::NotFound("通道不存在".into()));
         }
         Ok(())
+    }
+
+    async fn disable_desktop_channels_for_session(
+        &self,
+        session_id: SessionId,
+        now: Timestamp,
+    ) -> Result<(), AppError> {
+        sqlx::query(
+            "UPDATE channels SET enabled = 0, updated_at = ? WHERE session_id = ? AND type = 'desktop'",
+        )
+        .bind(now.as_millisecond())
+        .bind(session_id.to_string())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn list_enabled_channel_ids(&self) -> Result<Vec<ChannelId>, AppError> {
+        let rows: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM channels WHERE enabled = 1")
+                .fetch_all(&self.pool)
+                .await?;
+        rows.into_iter()
+            .map(|s| {
+                s.parse::<ChannelId>()
+                    .map_err(|e| AppError::Internal(format!("invalid channel id: {e}")))
+            })
+            .collect()
     }
 }

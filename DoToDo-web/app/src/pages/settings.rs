@@ -1,37 +1,13 @@
-use crate::backend::HttpBackend;
+use crate::services::WebServices;
 use crate::theme::{ThemePreference, apply_and_save_theme, load_theme};
-use dotodo_protocol::{
-    BarkConfig, Channel, ChannelConfig, ChannelId, ChannelType, NewChannel, NotificationLevel,
-};
-use dotodo_ui::{Button, ButtonVariant, Card};
+use dotodo_protocol::{Channel, ChannelConfig, ChannelId};
+use dotodo_ui::{Button, ButtonVariant, Card, SegmentedControl, SegmentedOption};
 use leptos::prelude::*;
 
-/// If user pastes a full Bark URL like `https://api.day.app/AbCdEf123456/test`,
-/// extract `(server, device_key)` automatically; otherwise keep `(default_server, trimmed_key)`.
-fn normalize_bark_input(server: &str, raw_key: &str) -> (String, String) {
-    let trimmed = raw_key.trim();
-    if let Some(rest) = trimmed
-        .strip_prefix("https://")
-        .map(|r| ("https://", r))
-        .or_else(|| trimmed.strip_prefix("http://").map(|r| ("http://", r)))
-    {
-        let mut parts = rest.1.split('/').filter(|s| !s.is_empty());
-        if let (Some(host), Some(key)) = (parts.next(), parts.next()) {
-            return (format!("{}{}", rest.0, host), key.to_string());
-        }
-    }
-    (
-        server.trim().trim_end_matches('/').to_string(),
-        trimmed.trim_matches('/').to_string(),
-    )
-}
-
 #[component]
-pub fn SettingsPage(
-    backend: HttpBackend,
-    on_back: Callback<()>,
-    on_logout: Callback<()>,
-) -> impl IntoView {
+pub fn SettingsPage(on_back: Callback<()>, on_logout: Callback<()>) -> impl IntoView {
+    let channel_svc = StoredValue::new(expect_context::<WebServices>().channels);
+
     let (theme, set_theme) = signal(load_theme());
     let (channels, set_channels) = signal(Vec::<Channel>::new());
     let (loading_channels, set_loading_channels) = signal(true);
@@ -40,52 +16,26 @@ pub fn SettingsPage(
     let (bark_server, set_bark_server) = signal("https://api.day.app".to_string());
     let (bark_key, set_bark_key) = signal(String::new());
 
-    let backend_sv = StoredValue::new(backend);
-
     let reload_channels = move || {
-        let b = backend_sv.get_value();
+        let svc = channel_svc.get_value();
         set_loading_channels.set(true);
         wasm_bindgen_futures::spawn_local(async move {
-            if let Ok(list) = b.client().list_channels().await {
+            if let Ok(list) = svc.list_channels().await {
                 set_channels.set(list);
             }
             set_loading_channels.set(false);
         });
     };
 
-    Effect::new(move |_| {
-        reload_channels();
-    });
-
-    let pick_theme = move |pref: ThemePreference| {
-        set_theme.set(pref);
-        apply_and_save_theme(pref);
-    };
+    Effect::new(move |_| reload_channels());
 
     let add_bark = Callback::new(move |_| {
-        let b = backend_sv.get_value();
+        let svc = channel_svc.get_value();
         let name = bark_name.get();
-        let (server, key) = normalize_bark_input(&bark_server.get(), &bark_key.get());
-        if key.is_empty() {
-            set_status_msg.set(Some("请填写 Bark Key".to_string()));
-            return;
-        }
+        let server = bark_server.get();
+        let key = bark_key.get();
         wasm_bindgen_futures::spawn_local(async move {
-            let input = NewChannel {
-                kind: ChannelType::Bark,
-                name,
-                enabled: true,
-                config: ChannelConfig::Bark(BarkConfig {
-                    server,
-                    device_key: key,
-                    level: NotificationLevel::TimeSensitive,
-                    sound: Some("minuet".to_string()),
-                    group: Some("DoToDo".to_string()),
-                    icon: None,
-                    encryption: None,
-                }),
-            };
-            match b.client().create_channel(&input).await {
+            match svc.create_bark_channel(name, &server, &key).await {
                 Ok(ch) => {
                     set_bark_key.set(String::new());
                     set_status_msg.set(Some(format!("已保存 Bark 通道「{}」", ch.name)));
@@ -97,9 +47,9 @@ pub fn SettingsPage(
     });
 
     let test_channel = move |id: ChannelId| {
-        let b = backend_sv.get_value();
+        let svc = channel_svc.get_value();
         wasm_bindgen_futures::spawn_local(async move {
-            match b.client().test_channel(id).await {
+            match svc.test_channel(id).await {
                 Ok(resp) => {
                     set_status_msg.set(Some(format!("测试通知已发送（{}ms）", resp.latency_ms)));
                     reload_channels();
@@ -110,9 +60,9 @@ pub fn SettingsPage(
     };
 
     let delete_channel = move |id: ChannelId| {
-        let b = backend_sv.get_value();
+        let svc = channel_svc.get_value();
         wasm_bindgen_futures::spawn_local(async move {
-            match b.client().delete_channel(id).await {
+            match svc.delete_channel(id).await {
                 Ok(()) => {
                     set_status_msg.set(Some("已删除通知通道".to_string()));
                     reload_channels();
@@ -121,6 +71,12 @@ pub fn SettingsPage(
             }
         });
     };
+
+    let theme_options = vec![
+        SegmentedOption::new(ThemePreference::System, "跟随系统"),
+        SegmentedOption::new(ThemePreference::Light, "浅色"),
+        SegmentedOption::new(ThemePreference::Dark, "深色"),
+    ];
 
     view! {
         <div class="web-main">
@@ -131,32 +87,15 @@ pub fn SettingsPage(
 
             <Card>
                 <h3 class="settings-section-title">"外观主题"</h3>
-                <div class="segmented">
-                    <button
-                        type="button"
-                        class="segmented-item"
-                        data-active=move || if theme.get() == ThemePreference::System { "true" } else { "false" }
-                        on:click=move |_| pick_theme(ThemePreference::System)
-                    >
-                        "跟随系统"
-                    </button>
-                    <button
-                        type="button"
-                        class="segmented-item"
-                        data-active=move || if theme.get() == ThemePreference::Light { "true" } else { "false" }
-                        on:click=move |_| pick_theme(ThemePreference::Light)
-                    >
-                        "浅色"
-                    </button>
-                    <button
-                        type="button"
-                        class="segmented-item"
-                        data-active=move || if theme.get() == ThemePreference::Dark { "true" } else { "false" }
-                        on:click=move |_| pick_theme(ThemePreference::Dark)
-                    >
-                        "深色"
-                    </button>
-                </div>
+                <SegmentedControl
+                    options=theme_options
+                    aria_label="外观主题"
+                    value=Signal::derive(move || theme.get())
+                    on_change=Callback::new(move |pref: ThemePreference| {
+                        set_theme.set(pref);
+                        apply_and_save_theme(pref);
+                    })
+                />
             </Card>
 
             <Card>

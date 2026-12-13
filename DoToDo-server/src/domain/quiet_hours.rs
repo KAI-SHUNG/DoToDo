@@ -1,6 +1,5 @@
-use crate::domain::reminder::parse_hhmm;
-use dotodo_protocol::{NotificationLevel, QuietHours, Timestamp, TzName};
-use jiff::civil::DateTime;
+use dotodo_protocol::{NotificationLevel, QuietHours, Timestamp, TzName, parse_hhmm};
+use jiff::civil::{DateTime, Time};
 use jiff::tz::TimeZone;
 
 /// If `now` falls inside `quiet_hours` (and not bypassed by `Critical`), return the
@@ -23,8 +22,9 @@ pub fn next_allowed_delivery_time(
     let local_time = zoned.time();
     let local_date = zoned.date();
 
-    let start = parse_hhmm(&qh.start);
-    let end = parse_hhmm(&qh.end);
+    let fallback = Time::new(9, 0, 0, 0).expect("valid fallback time");
+    let start = parse_hhmm(&qh.start).unwrap_or(fallback);
+    let end = parse_hhmm(&qh.end).unwrap_or(fallback);
 
     if start == end {
         return now;

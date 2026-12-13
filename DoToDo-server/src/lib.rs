@@ -9,6 +9,7 @@ pub mod events;
 pub mod notify;
 pub mod scheduler;
 pub mod security;
+pub mod service;
 pub mod state;
 pub mod store;
 

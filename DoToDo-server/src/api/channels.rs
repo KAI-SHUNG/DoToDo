@@ -1,13 +1,39 @@
 use crate::api::extract::AuthSession;
 use crate::error::AppError;
-use crate::notify::NotifyError;
+use crate::security::redact_secret;
 use crate::state::AppState;
 use axum::{
     Json,
     extract::{Path, State},
     http::StatusCode,
 };
-use dotodo_protocol::{Channel, ChannelId, ChannelTestResponse, NewChannel, PatchChannel};
+use dotodo_protocol::{
+    Channel, ChannelConfig, ChannelId, ChannelTestResponse, NewChannel, PatchChannel,
+};
+
+fn redact_channel_config(cfg: ChannelConfig) -> ChannelConfig {
+    match cfg {
+        ChannelConfig::Bark(mut b) => {
+            b.device_key = redact_secret(&b.device_key);
+            if let Some(enc) = &mut b.encryption {
+                enc.key = redact_secret(&enc.key);
+            }
+            ChannelConfig::Bark(b)
+        }
+        ChannelConfig::Webhook(mut w) => {
+            if let Some(sec) = &mut w.secret {
+                *sec = redact_secret(sec);
+            }
+            ChannelConfig::Webhook(w)
+        }
+        ChannelConfig::Desktop(d) => ChannelConfig::Desktop(d),
+    }
+}
+
+fn redact_channel(mut ch: Channel) -> Channel {
+    ch.config = redact_channel_config(ch.config);
+    ch
+}
 
 #[utoipa::path(
     get,
@@ -18,7 +44,13 @@ pub async fn list_channels(
     State(state): State<AppState>,
     _auth: AuthSession,
 ) -> Result<Json<Vec<Channel>>, AppError> {
-    let list = state.store.list_channels(&state.secret_box, true).await?;
+    let list = state
+        .channels
+        .list_channels()
+        .await?
+        .into_iter()
+        .map(redact_channel)
+        .collect();
     Ok(Json(list))
 }
 
@@ -33,12 +65,8 @@ pub async fn create_channel(
     auth: AuthSession,
     Json(input): Json<NewChannel>,
 ) -> Result<(StatusCode, Json<Channel>), AppError> {
-    let now = state.clock.now();
-    let ch = state
-        .store
-        .create_channel(input, auth.0.id, &state.secret_box, now)
-        .await?;
-    Ok((StatusCode::CREATED, Json(ch)))
+    let ch = state.channels.create_channel(input, auth.0.id).await?;
+    Ok((StatusCode::CREATED, Json(redact_channel(ch))))
 }
 
 #[utoipa::path(
@@ -53,12 +81,8 @@ pub async fn patch_channel(
     Path(id): Path<ChannelId>,
     Json(patch): Json<PatchChannel>,
 ) -> Result<Json<Channel>, AppError> {
-    let now = state.clock.now();
-    let ch = state
-        .store
-        .patch_channel(id, patch, &state.secret_box, now)
-        .await?;
-    Ok(Json(ch))
+    let ch = state.channels.patch_channel(id, patch).await?;
+    Ok(Json(redact_channel(ch)))
 }
 
 #[utoipa::path(
@@ -71,7 +95,7 @@ pub async fn delete_channel(
     _auth: AuthSession,
     Path(id): Path<ChannelId>,
 ) -> Result<StatusCode, AppError> {
-    state.store.delete_channel(id).await?;
+    state.channels.delete_channel(id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -88,17 +112,5 @@ pub async fn test_channel(
     _auth: AuthSession,
     Path(id): Path<ChannelId>,
 ) -> Result<Json<ChannelTestResponse>, AppError> {
-    let ch = state
-        .store
-        .get_channel(id, &state.secret_box, false)
-        .await?;
-    match state.dispatcher.send_test(ch).await {
-        Ok(latency_ms) => Ok(Json(ChannelTestResponse {
-            ok: true,
-            latency_ms,
-        })),
-        Err(NotifyError::Permanent(msg) | NotifyError::Transient(msg)) => {
-            Err(AppError::UpstreamFailed(msg))
-        }
-    }
+    Ok(Json(state.channels.test_channel(id).await?))
 }

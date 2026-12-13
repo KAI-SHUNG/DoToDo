@@ -7,7 +7,6 @@ rust-version.workspace = true
 
 [dependencies]
 dotodo-protocol = { path = "../dotodo-protocol" }
-dotodo-quickadd = { path = "../dotodo-quickadd" }
 async-trait.workspace = true
 jiff.workspace = true
 leptos.workspace = true

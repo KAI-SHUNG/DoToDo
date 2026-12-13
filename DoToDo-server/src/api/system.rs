@@ -22,7 +22,7 @@ pub async fn healthz() -> &'static str {
 )]
 pub async fn readyz(State(state): State<AppState>) -> Result<&'static str, AppError> {
     state
-        .store
+        .items
         .ping()
         .await
         .map_err(|_| AppError::Unavailable("数据库不可用".into()))?;
