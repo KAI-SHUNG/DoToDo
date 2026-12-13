@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>DoToDo</title>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="DoToDo" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#f1f3f6" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0f141c" media="(prefers-color-scheme: dark)" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icons/favicon.svg" />
+  <link data-trunk rel="copy-dir" href="public" />
+  <link data-trunk rel="css" href="../../DoToDo-shared/assets/styles/tokens.css" />
+  <link data-trunk rel="css" href="../../DoToDo-shared/assets/styles/components.css" />
+  <link data-trunk rel="css" href="styles/app.css" />
+  <link data-trunk rel="rust" data-wasm-opt="z" />
+  <script>
+    (function () {
+      try {
+        var raw = localStorage.getItem("dotodo.ui.v1");
+        if (raw) {
+          var ui = JSON.parse(raw);
+          if (ui && (ui.theme === "light" || ui.theme === "dark")) {
+            document.documentElement.setAttribute("data-theme", ui.theme);
+          }
+        }
+      } catch (_) {}
+    })();
+  </script>
+</head>
+<body></body>
+</html>

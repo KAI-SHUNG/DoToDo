@@ -1,0 +1,29 @@
+[package]
+name = "dotodo-web-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+dotodo-protocol = { path = "../../DoToDo-shared/crates/dotodo-protocol" }
+dotodo-quickadd = { path = "../../DoToDo-shared/crates/dotodo-quickadd" }
+dotodo-client = { path = "../../DoToDo-shared/crates/dotodo-client", features = ["wasm"] }
+dotodo-ui = { path = "../../DoToDo-shared/crates/dotodo-ui" }
+async-trait = "0.1"
+leptos = { version = "0.7", features = ["csr"] }
+gloo-net = { version = "0.6", features = ["http", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+console_error_panic_hook = "0.1"
+web-sys = { version = "0.3", features = [
+    "Window",
+    "Document",
+    "Element",
+    "Storage",
+    "EventSource",
+    "MessageEvent",
+    "Navigator",
+] }
