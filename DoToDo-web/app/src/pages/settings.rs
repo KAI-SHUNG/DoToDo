@@ -2,10 +2,30 @@ use crate::backend::HttpBackend;
 use crate::store::AppStore;
 use crate::theme::{ThemePreference, apply_and_save_theme, load_theme};
 use dotodo_protocol::{
-    BarkConfig, ChannelConfig, ChannelType, NewChannel, NotificationLevel,
+    BarkConfig, Channel, ChannelConfig, ChannelId, ChannelType, NewChannel, NotificationLevel,
 };
 use dotodo_ui::{Button, ButtonVariant, Card};
 use leptos::prelude::*;
+
+/// If user pastes a full Bark URL like `https://api.day.app/AbCdEf123456/test`,
+/// extract `(server, device_key)` automatically; otherwise keep `(default_server, trimmed_key)`.
+fn normalize_bark_input(server: &str, raw_key: &str) -> (String, String) {
+    let trimmed = raw_key.trim();
+    if let Some(rest) = trimmed
+        .strip_prefix("https://")
+        .map(|r| ("https://", r))
+        .or_else(|| trimmed.strip_prefix("http://").map(|r| ("http://", r)))
+    {
+        let mut parts = rest.1.split('/').filter(|s| !s.is_empty());
+        if let (Some(host), Some(key)) = (parts.next(), parts.next()) {
+            return (format!("{}{}", rest.0, host), key.to_string());
+        }
+    }
+    (
+        server.trim().trim_end_matches('/').to_string(),
+        trimmed.trim_matches('/').to_string(),
+    )
+}
 
 #[component]
 pub fn SettingsPage(
@@ -15,21 +35,42 @@ pub fn SettingsPage(
     on_logout: Callback<()>,
 ) -> impl IntoView {
     let (theme, set_theme) = signal(load_theme());
+    let (channels, set_channels) = signal(Vec::<Channel>::new());
+    let (loading_channels, set_loading_channels) = signal(true);
     let (bark_name, set_bark_name) = signal("我的 iPhone".to_string());
     let (bark_server, set_bark_server) = signal("https://api.day.app".to_string());
     let (bark_key, set_bark_key) = signal(String::new());
+
+    let backend_sv = StoredValue::new(backend);
+
+    let reload_channels = move || {
+        let b = backend_sv.get_value();
+        set_loading_channels.set(true);
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Ok(list) = b.client().list_channels().await {
+                set_channels.set(list);
+            }
+            set_loading_channels.set(false);
+        });
+    };
+
+    Effect::new(move |_| {
+        reload_channels();
+    });
 
     let pick_theme = move |pref: ThemePreference| {
         set_theme.set(pref);
         apply_and_save_theme(pref);
     };
 
-    let b_bark = backend.clone();
     let add_bark = Callback::new(move |_| {
-        let b = b_bark.clone();
+        let b = backend_sv.get_value();
         let name = bark_name.get();
-        let server = bark_server.get();
-        let key = bark_key.get();
+        let (server, key) = normalize_bark_input(&bark_server.get(), &bark_key.get());
+        if key.is_empty() {
+            store.show_toast("请填写 Bark Key", None);
+            return;
+        }
         wasm_bindgen_futures::spawn_local(async move {
             let input = NewChannel {
                 kind: ChannelType::Bark,
@@ -48,12 +89,39 @@ pub fn SettingsPage(
             match b.client().create_channel(&input).await {
                 Ok(ch) => {
                     set_bark_key.set(String::new());
-                    store.show_toast(format!("已添加 Bark 通道「{}」", ch.name), None);
+                    store.show_toast(format!("已保存 Bark 通道「{}」", ch.name), None);
+                    reload_channels();
                 }
-                Err(err) => store.show_toast(format!("添加失败：{err}"), None),
+                Err(err) => store.show_toast(format!("保存失败：{err}"), None),
             }
         });
     });
+
+    let test_channel = move |id: ChannelId| {
+        let b = backend_sv.get_value();
+        wasm_bindgen_futures::spawn_local(async move {
+            match b.client().test_channel(id).await {
+                Ok(resp) => {
+                    store.show_toast(format!("测试通知已发送（{}ms）", resp.latency_ms), None);
+                    reload_channels();
+                }
+                Err(err) => store.show_toast(format!("测试发送失败：{err}"), None),
+            }
+        });
+    };
+
+    let delete_channel = move |id: ChannelId| {
+        let b = backend_sv.get_value();
+        wasm_bindgen_futures::spawn_local(async move {
+            match b.client().delete_channel(id).await {
+                Ok(()) => {
+                    store.show_toast("已删除通知通道", None);
+                    reload_channels();
+                }
+                Err(err) => store.show_toast(format!("删除失败：{err}"), None),
+            }
+        });
+    };
 
     view! {
         <div class="web-main">
@@ -93,7 +161,60 @@ pub fn SettingsPage(
             </Card>
 
             <Card>
+                <h3 class="settings-section-title">"已保存的通知通道"</h3>
+                {move || {
+                    if loading_channels.get() {
+                        return view! { <div class="settings-hint">"加载中…"</div> }.into_any();
+                    }
+                    let list = channels.get();
+                    if list.is_empty() {
+                        return view! { <div class="settings-hint">"尚未配置通知通道"</div> }.into_any();
+                    }
+                    view! {
+                        <div class="channel-list">
+                            {list
+                                .into_iter()
+                                .map(|ch| {
+                                    let cid = ch.id;
+                                    let detail = match &ch.config {
+                                        ChannelConfig::Bark(b) => {
+                                            format!("Bark · {} ({})", b.device_key, b.server)
+                                        }
+                                        ChannelConfig::Desktop(_) => "Windows 桌面通知".to_string(),
+                                        ChannelConfig::Webhook(w) => format!("Webhook · {}", w.url),
+                                    };
+                                    view! {
+                                        <div class="channel-row">
+                                            <div class="channel-info">
+                                                <div class="channel-name">{ch.name}</div>
+                                                <div class="channel-detail">{detail}</div>
+                                            </div>
+                                            <div class="channel-actions">
+                                                <Button on_click=Callback::new(move |_| test_channel(cid))>
+                                                    "测试"
+                                                </Button>
+                                                <Button
+                                                    variant=ButtonVariant::Danger
+                                                    on_click=Callback::new(move |_| delete_channel(cid))
+                                                >
+                                                    "删除"
+                                                </Button>
+                                            </div>
+                                        </div>
+                                    }
+                                })
+                                .collect_view()}
+                        </div>
+                    }
+                    .into_any()
+                }}
+            </Card>
+
+            <Card>
                 <h3 class="settings-section-title">"添加 iOS Bark 通知通道"</h3>
+                <p class="settings-hint">
+                    "请填写 Bark 首页推送链接（curl）中 api.day.app/ 后面的那串短 Key（可直接粘贴整条 URL），不是设置底部的 64 位 APNs Device Token。"
+                </p>
                 <label class="dtd-field">
                     <span>"通道名称"</span>
                     <input
@@ -113,11 +234,11 @@ pub fn SettingsPage(
                     />
                 </label>
                 <label class="dtd-field">
-                    <span>"Device Key"</span>
+                    <span>"Bark Key（curl 中的那串）"</span>
                     <input
                         class="dtd-input"
                         type="password"
-                        placeholder="输入你的 Bark Key"
+                        placeholder="如 AbCdEf123456… 或粘贴整条 Bark URL"
                         prop:value=move || bark_key.get()
                         on:input=move |ev| set_bark_key.set(event_target_value(&ev))
                     />
