@@ -3,22 +3,8 @@ use dotodo_ui::ConnState;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::time::Duration;
 
 const SNAPSHOT_KEY: &str = "dotodo.snapshot.v1";
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum UndoAction {
-    Reopen(ItemId),
-    Restore(ItemId),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ToastState {
-    pub id: u64,
-    pub message: String,
-    pub undo: Option<UndoAction>,
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct SnapshotPayload {
@@ -36,8 +22,6 @@ pub struct AppStore {
     pub settings: RwSignal<Option<Settings>>,
     pub conn: RwSignal<ConnState>,
     pub active_view: RwSignal<View>,
-    pub toast: RwSignal<Option<ToastState>>,
-    toast_seq: RwSignal<u64>,
 }
 
 impl AppStore {
@@ -51,33 +35,7 @@ impl AppStore {
             settings: RwSignal::new(None),
             conn: RwSignal::new(ConnState::Syncing),
             active_view: RwSignal::new(View::Today),
-            toast: RwSignal::new(None),
-            toast_seq: RwSignal::new(0),
         }
-    }
-
-    pub fn show_toast(&self, message: impl Into<String>, undo: Option<UndoAction>) {
-        let next_id = self.toast_seq.get_untracked().wrapping_add(1);
-        self.toast_seq.set(next_id);
-        let duration_ms = if undo.is_some() { 4000 } else { 3000 };
-        self.toast.set(Some(ToastState {
-            id: next_id,
-            message: message.into(),
-            undo,
-        }));
-        let toast_sig = self.toast;
-        set_timeout(
-            move || {
-                if toast_sig.get_untracked().is_some_and(|t| t.id == next_id) {
-                    toast_sig.set(None);
-                }
-            },
-            Duration::from_millis(duration_ms),
-        );
-    }
-
-    pub fn dismiss_toast(&self) {
-        self.toast.set(None);
     }
 
     pub fn upsert_item(&self, item: Item) {
@@ -143,7 +101,6 @@ impl AppStore {
     pub fn clear_all(&self) {
         self.items.set(HashMap::new());
         self.rev.set(0);
-        self.toast.set(None);
         if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
             let _ = storage.remove_item(SNAPSHOT_KEY);
         }

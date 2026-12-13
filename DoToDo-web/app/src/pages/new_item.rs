@@ -1,5 +1,5 @@
 use crate::backend::HttpBackend;
-use crate::store::{AppStore, UndoAction};
+use crate::store::AppStore;
 use dotodo_protocol::{
     CivilDate, Item, ItemKind, NewItem, NewReminder, PatchItem, Priority, Schedule, Timestamp,
     Trigger, TzName, View, validate_new_item, validate_patch_item,
@@ -454,7 +454,6 @@ pub fn ItemFormPage(
                         m.remove(&id);
                     });
                     store.save_snapshot();
-                    store.show_toast("已删除", Some(UndoAction::Restore(id)));
                     on_close.run(());
                 }
                 Err(err) => set_error.set(Some(err.to_string())),

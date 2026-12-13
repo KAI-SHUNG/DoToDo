@@ -1,15 +1,16 @@
 use crate::backend::HttpBackend;
-use crate::store::{AppStore, UndoAction};
+use crate::store::AppStore;
 use dotodo_protocol::{
     CivilDate, Item, ItemId, ItemKind, ItemStatus, Timestamp, TzName, View, filter_view,
     is_overdue, sort_items,
 };
 use dotodo_ui::{
-    Backend, Card, ConnDot, TodoCheck,
+    Backend, Card, ConnDot,
     format::format_schedule,
     icons::{IconBell, IconSettings},
 };
 use leptos::prelude::*;
+use std::time::Duration;
 
 fn view_title(view: View) -> &'static str {
     match view {
@@ -56,6 +57,36 @@ fn CleanItemRow(
     let title = item.title.clone();
     let has_sub = schedule_label.is_some() || has_reminders || !tags.is_empty();
     let item_sv = StoredValue::new(item);
+
+    // 3-second iOS Reminders pending-complete state (concentric blue circle, tap again to cancel)
+    let (pending_done, set_pending_done) = signal(false);
+    let (pending_gen, set_pending_gen) = signal(0u64);
+
+    let on_circle_click = move |ev: web_sys::MouseEvent| {
+        ev.stop_propagation();
+        if done {
+            on_toggle.run((id, false));
+            return;
+        }
+        if pending_done.get_untracked() {
+            // Cancelled within 3s window
+            set_pending_gen.update(|g| *g = g.wrapping_add(1));
+            set_pending_done.set(false);
+        } else {
+            let next_gen = pending_gen.get_untracked().wrapping_add(1);
+            set_pending_gen.set(next_gen);
+            set_pending_done.set(true);
+            set_timeout(
+                move || {
+                    if pending_gen.get_untracked() == next_gen && pending_done.get_untracked() {
+                        set_pending_done.set(false);
+                        on_toggle.run((id, true));
+                    }
+                },
+                Duration::from_secs(3),
+            );
+        }
+    };
 
     // Two-stage left-swipe state
     let wrap_ref = NodeRef::<leptos::html::Div>::new();
@@ -158,7 +189,7 @@ fn CleanItemRow(
 
             <div
                 class="clean-row swipe-row-fg"
-                data-done=if done { "true" } else { "false" }
+                data-done=move || if done || pending_done.get() { "true" } else { "false" }
                 style=fg_style
                 on:touchstart=on_touchstart
                 on:touchmove=on_touchmove
@@ -176,10 +207,16 @@ fn CleanItemRow(
                         view! { <span class="dtd-row-event-bar" aria-hidden="true"></span> }.into_any()
                     } else {
                         view! {
-                            <TodoCheck
-                                checked=Signal::derive(move || done)
-                                on_toggle=Callback::new(move |next| on_toggle.run((id, next)))
-                            />
+                            <button
+                                type="button"
+                                class="ios-check"
+                                role="checkbox"
+                                aria-checked=move || if done || pending_done.get() { "true" } else { "false" }
+                                data-checked=move || if done || pending_done.get() { "true" } else { "false" }
+                                on:click=on_circle_click
+                            >
+                                <span class="ios-check-dot" aria-hidden="true"></span>
+                            </button>
                         }
                         .into_any()
                     }}
@@ -255,14 +292,8 @@ pub fn ListPage(
             } else {
                 b.reopen_item(id).await
             };
-            match res {
-                Ok(item) => {
-                    store.upsert_item(item);
-                    if done {
-                        store.show_toast("已完成", Some(UndoAction::Reopen(id)));
-                    }
-                }
-                Err(err) => store.show_toast(err.to_string(), None),
+            if let Ok(item) = res {
+                store.upsert_item(item);
             }
         });
     });
@@ -270,15 +301,11 @@ pub fn ListPage(
     let on_delete = Callback::new(move |id: ItemId| {
         let b = backend_sv.get_value();
         wasm_bindgen_futures::spawn_local(async move {
-            match b.delete_item(id).await {
-                Ok(()) => {
-                    store.items.update(|m| {
-                        m.remove(&id);
-                    });
-                    store.save_snapshot();
-                    store.show_toast("已删除", Some(UndoAction::Restore(id)));
-                }
-                Err(err) => store.show_toast(err.to_string(), None),
+            if b.delete_item(id).await.is_ok() {
+                store.items.update(|m| {
+                    m.remove(&id);
+                });
+                store.save_snapshot();
             }
         });
     });
@@ -357,7 +384,13 @@ pub fn ListPage(
                         class="new-reminder-trigger"
                         on:click=move |_| on_open_new.run(())
                     >
-                        <span class="plus-circle" aria-hidden="true">"+"</span>
+                        <span class="plus-circle" aria-hidden="true">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24"
+                                 fill="none" stroke="currentColor" stroke-width="2.6"
+                                 stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M5 12h14"/><path d="M12 5v14"/>
+                            </svg>
+                        </span>
                         <span>"新提醒事项"</span>
                     </button>
                     <ConnDot state=Signal::derive(move || store.conn.get()) />

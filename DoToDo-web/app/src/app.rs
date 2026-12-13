@@ -4,12 +4,12 @@ use crate::config::RuntimeConfig;
 use crate::pages::{
     list::ListPage, login::LoginPage, new_item::ItemFormPage, settings::SettingsPage,
 };
-use crate::store::{AppStore, UndoAction};
+use crate::store::AppStore;
 use crate::sync::{connect_sse, run_sync};
 use dotodo_client::ClientError;
 use dotodo_protocol::Item;
 use dotodo_ui::{
-    Backend, IconButton,
+    IconButton,
     icons::{IconLogout, IconSettings},
 };
 use leptos::prelude::*;
@@ -51,7 +51,6 @@ pub fn App() -> impl IntoView {
                         clear_credential();
                         store.clear_all();
                         set_credential.set(None);
-                        store.show_toast("登录已失效，请重新登录", None);
                     }
                     Err(_) => {}
                 }
@@ -144,58 +143,12 @@ pub fn App() -> impl IntoView {
                         ActivePage::Settings => view! {
                             <SettingsPage
                                 backend=backend_sv.get_value()
-                                store=store
                                 on_back=Callback::new(move |_| set_active_page.set(ActivePage::List))
                                 on_logout=handle_logout
                             />
                         }
                         .into_any(),
                     }}
-
-                    // Refined auto-dismissing toast positioned above bottom bar
-                    <Show when=move || store.toast.get().is_some()>
-                        {move || {
-                            let t = store.toast.get()?;
-                            let undo = t.undo.clone();
-                            Some(view! {
-                                <div class="web-toast" role="status" aria-live="polite">
-                                    <span class="web-toast-msg">{t.message}</span>
-                                    {undo.map(|act| {
-                                        view! {
-                                            <button
-                                                type="button"
-                                                class="web-toast-undo"
-                                                on:click=move |_| {
-                                                    let b = backend_sv.get_value();
-                                                    let a = act.clone();
-                                                    store.dismiss_toast();
-                                                    wasm_bindgen_futures::spawn_local(async move {
-                                                        let res = match a {
-                                                            UndoAction::Reopen(id) => b.reopen_item(id).await,
-                                                            UndoAction::Restore(id) => b.restore_item(id).await,
-                                                        };
-                                                        if let Ok(item) = res {
-                                                            store.upsert_item(item);
-                                                        }
-                                                    });
-                                                }
-                                            >
-                                                "撤销"
-                                            </button>
-                                        }
-                                    })}
-                                    <button
-                                        type="button"
-                                        class="web-toast-close"
-                                        aria-label="关闭"
-                                        on:click=move |_| store.dismiss_toast()
-                                    >
-                                        "×"
-                                    </button>
-                                </div>
-                            })
-                        }}
-                    </Show>
                 </div>
             }
             .into_any()

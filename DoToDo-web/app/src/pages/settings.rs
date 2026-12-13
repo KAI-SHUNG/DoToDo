@@ -1,5 +1,4 @@
 use crate::backend::HttpBackend;
-use crate::store::AppStore;
 use crate::theme::{ThemePreference, apply_and_save_theme, load_theme};
 use dotodo_protocol::{
     BarkConfig, Channel, ChannelConfig, ChannelId, ChannelType, NewChannel, NotificationLevel,
@@ -30,13 +29,13 @@ fn normalize_bark_input(server: &str, raw_key: &str) -> (String, String) {
 #[component]
 pub fn SettingsPage(
     backend: HttpBackend,
-    store: AppStore,
     on_back: Callback<()>,
     on_logout: Callback<()>,
 ) -> impl IntoView {
     let (theme, set_theme) = signal(load_theme());
     let (channels, set_channels) = signal(Vec::<Channel>::new());
     let (loading_channels, set_loading_channels) = signal(true);
+    let (status_msg, set_status_msg) = signal(Option::<String>::None);
     let (bark_name, set_bark_name) = signal("我的 iPhone".to_string());
     let (bark_server, set_bark_server) = signal("https://api.day.app".to_string());
     let (bark_key, set_bark_key) = signal(String::new());
@@ -68,7 +67,7 @@ pub fn SettingsPage(
         let name = bark_name.get();
         let (server, key) = normalize_bark_input(&bark_server.get(), &bark_key.get());
         if key.is_empty() {
-            store.show_toast("请填写 Bark Key", None);
+            set_status_msg.set(Some("请填写 Bark Key".to_string()));
             return;
         }
         wasm_bindgen_futures::spawn_local(async move {
@@ -89,10 +88,10 @@ pub fn SettingsPage(
             match b.client().create_channel(&input).await {
                 Ok(ch) => {
                     set_bark_key.set(String::new());
-                    store.show_toast(format!("已保存 Bark 通道「{}」", ch.name), None);
+                    set_status_msg.set(Some(format!("已保存 Bark 通道「{}」", ch.name)));
                     reload_channels();
                 }
-                Err(err) => store.show_toast(format!("保存失败：{err}"), None),
+                Err(err) => set_status_msg.set(Some(format!("保存失败：{err}"))),
             }
         });
     });
@@ -102,10 +101,10 @@ pub fn SettingsPage(
         wasm_bindgen_futures::spawn_local(async move {
             match b.client().test_channel(id).await {
                 Ok(resp) => {
-                    store.show_toast(format!("测试通知已发送（{}ms）", resp.latency_ms), None);
+                    set_status_msg.set(Some(format!("测试通知已发送（{}ms）", resp.latency_ms)));
                     reload_channels();
                 }
-                Err(err) => store.show_toast(format!("测试发送失败：{err}"), None),
+                Err(err) => set_status_msg.set(Some(format!("测试发送失败：{err}"))),
             }
         });
     };
@@ -115,10 +114,10 @@ pub fn SettingsPage(
         wasm_bindgen_futures::spawn_local(async move {
             match b.client().delete_channel(id).await {
                 Ok(()) => {
-                    store.show_toast("已删除通知通道", None);
+                    set_status_msg.set(Some("已删除通知通道".to_string()));
                     reload_channels();
                 }
-                Err(err) => store.show_toast(format!("删除失败：{err}"), None),
+                Err(err) => set_status_msg.set(Some(format!("删除失败：{err}"))),
             }
         });
     };
@@ -162,6 +161,9 @@ pub fn SettingsPage(
 
             <Card>
                 <h3 class="settings-section-title">"已保存的通知通道"</h3>
+                <Show when=move || status_msg.get().is_some()>
+                    <p class="settings-hint">{move || status_msg.get().unwrap_or_default()}</p>
+                </Show>
                 {move || {
                     if loading_channels.get() {
                         return view! { <div class="settings-hint">"加载中…"</div> }.into_any();
