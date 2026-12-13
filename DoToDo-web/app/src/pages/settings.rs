@@ -12,6 +12,7 @@ pub fn SettingsPage(
     backend: HttpBackend,
     store: AppStore,
     on_back: Callback<()>,
+    on_logout: Callback<()>,
 ) -> impl IntoView {
     let (theme, set_theme) = signal(load_theme());
     let (bark_name, set_bark_name) = signal("我的 iPhone".to_string());
@@ -64,31 +65,37 @@ pub fn SettingsPage(
             </div>
 
             <Card>
-                <h3>"外观主题"</h3>
-                <div class="web-topbar-actions">
-                    <Button
-                        variant=ButtonVariant::Default
-                        on_click=Callback::new(move |_| pick_theme(ThemePreference::System))
+                <h3 class="settings-section-title">"外观主题"</h3>
+                <div class="segmented">
+                    <button
+                        type="button"
+                        class="segmented-item"
+                        data-active=move || if theme.get() == ThemePreference::System { "true" } else { "false" }
+                        on:click=move |_| pick_theme(ThemePreference::System)
                     >
-                        {move || if theme.get() == ThemePreference::System { "✓ 跟随系统" } else { "跟随系统" }}
-                    </Button>
-                    <Button
-                        variant=ButtonVariant::Default
-                        on_click=Callback::new(move |_| pick_theme(ThemePreference::Light))
+                        "跟随系统"
+                    </button>
+                    <button
+                        type="button"
+                        class="segmented-item"
+                        data-active=move || if theme.get() == ThemePreference::Light { "true" } else { "false" }
+                        on:click=move |_| pick_theme(ThemePreference::Light)
                     >
-                        {move || if theme.get() == ThemePreference::Light { "✓ 浅色" } else { "浅色" }}
-                    </Button>
-                    <Button
-                        variant=ButtonVariant::Default
-                        on_click=Callback::new(move |_| pick_theme(ThemePreference::Dark))
+                        "浅色"
+                    </button>
+                    <button
+                        type="button"
+                        class="segmented-item"
+                        data-active=move || if theme.get() == ThemePreference::Dark { "true" } else { "false" }
+                        on:click=move |_| pick_theme(ThemePreference::Dark)
                     >
-                        {move || if theme.get() == ThemePreference::Dark { "✓ 深色" } else { "深色" }}
-                    </Button>
+                        "深色"
+                    </button>
                 </div>
             </Card>
 
             <Card>
-                <h3>"添加 iOS Bark 通知通道"</h3>
+                <h3 class="settings-section-title">"添加 iOS Bark 通知通道"</h3>
                 <label class="dtd-field">
                     <span>"通道名称"</span>
                     <input
@@ -119,6 +126,13 @@ pub fn SettingsPage(
                 </label>
                 <Button variant=ButtonVariant::Primary on_click=add_bark>
                     "保存 Bark 通道"
+                </Button>
+            </Card>
+
+            <Card>
+                <h3 class="settings-section-title">"账户会话"</h3>
+                <Button variant=ButtonVariant::Danger on_click=on_logout>
+                    "退出登录"
                 </Button>
             </Card>
         </div>
