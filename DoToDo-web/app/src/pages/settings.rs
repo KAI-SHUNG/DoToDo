@@ -1,11 +1,13 @@
 use crate::services::WebServices;
 use crate::theme::{ThemePreference, apply_and_save_theme, load_theme};
 use dotodo_protocol::{Channel, ChannelConfig, ChannelId};
-use dotodo_ui::{Button, ButtonVariant, Card, SegmentedControl, SegmentedOption};
+use dotodo_ui::{
+    Button, ButtonVariant, Card, SegmentedControl, SegmentedOption, icons::IconChevronLeft,
+};
 use leptos::prelude::*;
 
 #[component]
-pub fn SettingsPage(on_back: Callback<()>, on_logout: Callback<()>) -> impl IntoView {
+pub fn SettingsPage(on_back: Callback<()>) -> impl IntoView {
     let channel_svc = StoredValue::new(expect_context::<WebServices>().channels);
 
     let (theme, set_theme) = signal(load_theme());
@@ -80,10 +82,18 @@ pub fn SettingsPage(on_back: Callback<()>, on_logout: Callback<()>) -> impl Into
 
     view! {
         <div class="web-main">
-            <div class="web-topbar">
-                <strong>"设置"</strong>
-                <Button on_click=on_back>"返回列表"</Button>
-            </div>
+            <header class="subpage-header">
+                <button
+                    type="button"
+                    class="subpage-back-btn"
+                    on:click=move |_| on_back.run(())
+                >
+                    <IconChevronLeft size=18 />
+                    <span>"返回"</span>
+                </button>
+                <h2 class="subpage-title">"设置"</h2>
+                <span class="subpage-spacer" aria-hidden="true"></span>
+            </header>
 
             <Card>
                 <h3 class="settings-section-title">"外观主题"</h3>
@@ -186,13 +196,6 @@ pub fn SettingsPage(on_back: Callback<()>, on_logout: Callback<()>) -> impl Into
                 </label>
                 <Button variant=ButtonVariant::Primary on_click=add_bark>
                     "保存 Bark 通道"
-                </Button>
-            </Card>
-
-            <Card>
-                <h3 class="settings-section-title">"账户会话"</h3>
-                <Button variant=ButtonVariant::Danger on_click=on_logout>
-                    "退出登录"
                 </Button>
             </Card>
         </div>

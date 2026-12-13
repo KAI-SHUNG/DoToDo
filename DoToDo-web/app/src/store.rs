@@ -1,5 +1,5 @@
 use crate::storage::{SNAPSHOT_KEY, StorageScope, get_json, remove, set_json};
-use dotodo_protocol::{CivilDate, Item, ItemId, Settings, Timestamp, TzName, View};
+use dotodo_protocol::{CivilDate, Item, ItemId, ItemStatus, Settings, Timestamp, TzName, View};
 use dotodo_ui::ConnState;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -46,6 +46,27 @@ impl AppStore {
             self.rev.set(r);
         }
         self.save_snapshot();
+    }
+
+    /// Optimistically update an item's completion status locally, returning the previous snapshot for rollback.
+    pub fn set_item_status_local(&self, id: ItemId, done: bool, now: Timestamp) -> Option<Item> {
+        let mut previous = None;
+        self.items.update(|map| {
+            if let Some(item) = map.get_mut(&id) {
+                previous = Some(item.clone());
+                item.status = if done {
+                    ItemStatus::Done
+                } else {
+                    ItemStatus::Open
+                };
+                item.completed_at = if done { Some(now) } else { None };
+                item.updated_at = now;
+            }
+        });
+        if previous.is_some() {
+            self.save_snapshot();
+        }
+        previous
     }
 
     /// Mirror server-side soft delete locally so Trash view remains immediately consistent.

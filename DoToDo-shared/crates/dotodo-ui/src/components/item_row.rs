@@ -1,8 +1,10 @@
 use crate::components::TodoCheck;
 use crate::format::format_schedule;
-use crate::icons::IconBell;
+use crate::icons::{IconBell, IconEventCalendar};
 use dotodo_protocol::{CivilDate, Item, ItemId, ItemKind, ItemStatus, Timestamp, TzName, is_overdue};
 use leptos::prelude::*;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 /// Clean two-line item row with 3-second delayed completion confirmation.
@@ -14,11 +16,13 @@ pub fn ItemRow(
     tz: TzName,
     on_toggle: Callback<(ItemId, bool)>,
     on_select: Callback<Item>,
+    #[prop(default = false)] force_done: bool,
 ) -> impl IntoView {
     let id = item.id;
-    let done = item.status == ItemStatus::Done;
+    let status_done = item.status == ItemStatus::Done;
+    let effective_done = status_done || force_done;
     let is_event = item.kind == ItemKind::Event;
-    let overdue = is_overdue(&item, today, now);
+    let overdue = !effective_done && is_overdue(&item, today, now);
     let has_reminders = !item.reminders.is_empty();
     let schedule_label = item
         .schedule
@@ -29,35 +33,62 @@ pub fn ItemRow(
     let has_sub = schedule_label.is_some() || has_reminders || !tags.is_empty();
     let item_sv = StoredValue::new(item);
 
-    // 3-second pending-complete state (tap again within 3s to cancel)
+    // 3-second pending-complete state (tap again within 3s to cancel).
+    // Atomics mirror the signal so unmount cleanup / timers never panic on disposed signals.
     let (pending_done, set_pending_done) = signal(false);
-    let (pending_gen, set_pending_gen) = signal(0u64);
+    let pending_flag = Arc::new(AtomicBool::new(false));
+    let pending_gen = Arc::new(AtomicU64::new(0));
 
-    let on_check_click = Callback::new(move |()| {
-        if done {
-            on_toggle.run((id, false));
-            return;
-        }
-        if pending_done.get_untracked() {
-            set_pending_gen.update(|g| *g = g.wrapping_add(1));
-            set_pending_done.set(false);
-        } else {
-            let next_gen = pending_gen.get_untracked().wrapping_add(1);
-            set_pending_gen.set(next_gen);
-            set_pending_done.set(true);
-            set_timeout(
-                move || {
-                    if pending_gen.get_untracked() == next_gen && pending_done.get_untracked() {
-                        set_pending_done.set(false);
-                        on_toggle.run((id, true));
-                    }
-                },
-                Duration::from_secs(3),
-            );
-        }
-    });
+    // If the row unmounts while a completion is pending (e.g. user navigates to Done page within 3s),
+    // commit the completion immediately instead of losing it.
+    {
+        let pending_flag = Arc::clone(&pending_flag);
+        let pending_gen = Arc::clone(&pending_gen);
+        on_cleanup(move || {
+            if pending_flag.swap(false, Ordering::SeqCst) {
+                pending_gen.fetch_add(1, Ordering::SeqCst);
+                on_toggle.run((id, true));
+            }
+        });
+    }
 
-    let checked_sig = Signal::derive(move || done || pending_done.get());
+    let on_check_click = {
+        let pending_flag = Arc::clone(&pending_flag);
+        let pending_gen = Arc::clone(&pending_gen);
+        Callback::new(move |()| {
+            if effective_done {
+                if status_done {
+                    on_toggle.run((id, false));
+                }
+                return;
+            }
+            if pending_flag.load(Ordering::SeqCst) {
+                pending_gen.fetch_add(1, Ordering::SeqCst);
+                pending_flag.store(false, Ordering::SeqCst);
+                set_pending_done.set(false);
+            } else {
+                let next_gen = pending_gen.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+                pending_flag.store(true, Ordering::SeqCst);
+                set_pending_done.set(true);
+
+                let pending_flag_t = Arc::clone(&pending_flag);
+                let pending_gen_t = Arc::clone(&pending_gen);
+                set_timeout(
+                    move || {
+                        if pending_gen_t.load(Ordering::SeqCst) == next_gen
+                            && pending_flag_t.swap(false, Ordering::SeqCst)
+                        {
+                            let _ = set_pending_done.try_set(false);
+                            on_toggle.run((id, true));
+                        }
+                    },
+                    Duration::from_secs(3),
+                );
+            }
+        })
+    };
+
+    let checked_sig = Signal::derive(move || effective_done || pending_done.get());
 
     view! {
         <div
@@ -67,7 +98,12 @@ pub fn ItemRow(
         >
             <div class="clean-row-lead">
                 {if is_event {
-                    view! { <span class="dtd-row-event-bar" aria-hidden="true"></span> }.into_any()
+                    view! {
+                        <span class="dtd-event-calendar" aria-label="日程">
+                            <IconEventCalendar size=20 />
+                        </span>
+                    }
+                    .into_any()
                 } else {
                     view! {
                         <TodoCheck checked=checked_sig on_click=on_check_click />

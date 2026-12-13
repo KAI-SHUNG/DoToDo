@@ -1,20 +1,58 @@
-/* Page-specific styles: List, ItemForm, Login, and Settings */
+/* Page-specific styles: Today Hero Card, Done Page, ItemForm, Login, and Settings */
 
-.list-card {
-  padding: var(--space-3) var(--space-4);
+.hero-today-card {
+  padding: 26px;
 }
 
-.list-card-header {
+.hero-heading {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.hero-icon-badge {
+  display: grid;
+  place-items: center;
+  flex: 0 0 58px;
+  height: 58px;
+  border-radius: 12px;
+  background: var(--bg-accent-soft);
+  color: var(--accent);
+}
+
+.hero-title {
+  margin: 0;
+  min-width: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.hero-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.today-section {
+  border-top: 1px solid var(--border-divider);
+  padding-top: 16px;
+}
+
+.today-section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: var(--space-2);
-  border-bottom: 1px solid var(--border-divider);
+  margin-bottom: var(--space-2);
 }
 
 .list-card-title {
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 650;
   color: var(--text-primary);
 }
 
@@ -23,37 +61,144 @@
   flex-direction: column;
 }
 
-.list-section {
-  padding-top: var(--space-2);
-}
-
-.list-section + .list-section {
-  border-top: 1px solid var(--border-divider);
-  margin-top: var(--space-2);
-}
-
-.list-section-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  padding: var(--space-1) 0;
-}
-
-.list-section-title.is-overdue {
-  color: var(--text-danger);
-}
-
-.dtd-done-group {
-  margin-top: var(--space-3);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--border-divider);
-}
-
-.dtd-done-group summary {
+/* Completed entry card below Today card */
+.done-entry-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 18px 26px;
+  text-align: left;
+  font-family: var(--font-sans);
   cursor: pointer;
-  font-size: 13px;
+  transition: background var(--dur-fast) var(--ease-out),
+              border-color var(--dur-fast) var(--ease-out);
+}
+
+.done-entry-card:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-control-hover);
+}
+
+.done-entry-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.done-entry-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.done-entry-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   color: var(--text-muted);
-  padding: var(--space-1) 0;
+}
+
+.done-entry-count {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Dedicated Done page: grey text & grey completed circle */
+.done-list-card {
+  padding: 18px 26px;
+}
+
+.done-page .clean-row[data-done="true"] .clean-row-title {
+  color: #8c96a6;
+  text-decoration: none;
+}
+
+.done-page .clean-row[data-done="true"] .clean-row-sub,
+.done-page .clean-row[data-done="true"] .clean-row-date,
+.done-page .clean-row[data-done="true"] .clean-row-tag,
+.done-page .clean-row[data-done="true"] .clean-row-bell {
+  color: #9aa3b2;
+}
+
+.done-page .ios-check[data-checked="true"] {
+  border-color: #9aa3b2;
+}
+
+.done-page .ios-check[data-checked="true"] .ios-check-dot {
+  background: #9aa3b2;
+}
+
+.done-page .dtd-event-calendar {
+  color: #9aa3b2;
+}
+
+:root[data-theme="dark"] .done-page .clean-row[data-done="true"] .clean-row-title {
+  color: #707d92;
+}
+
+:root[data-theme="dark"] .done-page .clean-row[data-done="true"] .clean-row-sub,
+:root[data-theme="dark"] .done-page .clean-row[data-done="true"] .clean-row-date,
+:root[data-theme="dark"] .done-page .clean-row[data-done="true"] .clean-row-tag,
+:root[data-theme="dark"] .done-page .clean-row[data-done="true"] .clean-row-bell {
+  color: #5e6b80;
+}
+
+:root[data-theme="dark"] .done-page .ios-check[data-checked="true"] {
+  border-color: #5e6b80;
+}
+
+:root[data-theme="dark"] .done-page .ios-check[data-checked="true"] .ios-check-dot {
+  background: #5e6b80;
+}
+
+:root[data-theme="dark"] .done-page .dtd-event-calendar {
+  color: #5e6b80;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .done-page .clean-row[data-done="true"] .clean-row-title {
+    color: #707d92;
+  }
+
+  :root:not([data-theme="light"]) .done-page .clean-row[data-done="true"] .clean-row-sub,
+  :root:not([data-theme="light"]) .done-page .clean-row[data-done="true"] .clean-row-date,
+  :root:not([data-theme="light"]) .done-page .clean-row[data-done="true"] .clean-row-tag,
+  :root:not([data-theme="light"]) .done-page .clean-row[data-done="true"] .clean-row-bell {
+    color: #5e6b80;
+  }
+
+  :root:not([data-theme="light"]) .done-page .ios-check[data-checked="true"] {
+    border-color: #5e6b80;
+  }
+
+  :root:not([data-theme="light"]) .done-page .ios-check[data-checked="true"] .ios-check-dot {
+    background: #5e6b80;
+  }
+
+  :root:not([data-theme="light"]) .done-page .dtd-event-calendar {
+    color: #5e6b80;
+  }
+}
+
+@media (max-width: 540px) {
+  .hero-today-card {
+    padding: 20px 16px;
+  }
+
+  .hero-heading {
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .hero-icon-badge {
+    flex: 0 0 48px;
+    height: 48px;
+  }
+
+  .done-entry-card,
+  .done-list-card {
+    padding: 16px;
+  }
 }
 
 /* Unified Create / Edit sheet page */

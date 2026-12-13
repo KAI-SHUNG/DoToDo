@@ -1,150 +1,138 @@
 use dotodo_protocol::{
-    CivilDate, Item, ItemKind, ItemStatus, Timestamp, TzName, View, filter_view, is_overdue,
+    CivilDate, Item, ItemKind, ItemStatus, Schedule, Timestamp, TzName, build_timestamp,
     schedule_date_span,
 };
+use std::cmp::Ordering;
 
-pub fn view_title(view: View) -> &'static str {
-    match view {
-        View::Today => "今天",
-        View::Upcoming => "即将到来",
-        View::Inbox => "收件箱",
-        View::All => "全部",
-        View::Done => "已完成",
-        View::Trash => "回收站",
+/// Whether a scheduled event has already ended by `(today, now)`.
+pub fn is_event_ended(item: &Item, today: CivilDate, now: Timestamp) -> bool {
+    if item.kind != ItemKind::Event {
+        return false;
+    }
+    match &item.schedule {
+        Some(Schedule::TimeRange { end, .. }) => *end <= now,
+        Some(Schedule::Datetime { at, .. }) => *at <= now,
+        Some(Schedule::Date { date }) => *date < today,
+        Some(Schedule::DateRange { end, .. }) => *end < today,
+        None => false,
     }
 }
 
-pub fn view_short_title(view: View) -> &'static str {
-    match view {
-        View::Today => "今天",
-        View::Upcoming => "即将",
-        View::Inbox => "收件箱",
-        View::All => "全部",
-        View::Done => "已完成",
-        View::Trash => "回收站",
+fn schedule_start_time(schedule: &Schedule) -> Option<Timestamp> {
+    match schedule {
+        Schedule::Datetime { at, .. } => Some(*at),
+        Schedule::TimeRange { start, .. } => Some(*start),
+        Schedule::Date { .. } | Schedule::DateRange { .. } => None,
     }
 }
 
-/// Aggregated badge counts for every navigation view computed in a single pass.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ViewCounts {
-    pub today: usize,
-    pub upcoming: usize,
-    pub inbox: usize,
-    pub all: usize,
-    pub done: usize,
-    pub trash: usize,
+fn ended_event_time(item: &Item, tz: &TzName) -> Option<Timestamp> {
+    match &item.schedule {
+        Some(Schedule::TimeRange { end, .. }) => Some(*end),
+        Some(Schedule::Datetime { at, .. }) => Some(*at),
+        Some(Schedule::Date { date }) => build_timestamp(*date, "23:59", tz),
+        Some(Schedule::DateRange { end, .. }) => build_timestamp(*end, "23:59", tz),
+        None => None,
+    }
 }
 
-impl ViewCounts {
-    pub fn compute(items: &[Item], today: CivilDate, tz: &TzName, upcoming_days: u32) -> Self {
-        let mut counts = Self::default();
-        let upcoming_end = today
-            .checked_add_days(upcoming_days as i64)
-            .unwrap_or(today);
-
-        for item in items {
-            if item.deleted_at.is_some() {
-                counts.trash += 1;
-                continue;
+fn compare_chronological(a: &Item, b: &Item, tz: &TzName) -> Ordering {
+    let key = |item: &Item| -> (Option<CivilDate>, bool, Option<Timestamp>) {
+        match &item.schedule {
+            Some(s) => {
+                let (start_date, _) = schedule_date_span(s, tz);
+                let start_time = schedule_start_time(s);
+                (Some(start_date), start_time.is_none(), start_time)
             }
-            if item.status == ItemStatus::Done {
-                counts.done += 1;
-                continue;
-            }
-            // Open, non-deleted item
-            counts.all += 1;
-            match &item.schedule {
-                None => counts.inbox += 1,
-                Some(sched) => {
-                    let (start, end) = schedule_date_span(sched, tz);
-                    if start <= today {
-                        counts.today += 1;
-                    }
-                    if start <= upcoming_end && end >= today {
-                        counts.upcoming += 1;
-                    }
-                }
-            }
+            None => (None, true, None),
         }
-        counts
-    }
-
-    pub fn for_view(&self, view: View) -> usize {
-        match view {
-            View::Today => self.today,
-            View::Upcoming => self.upcoming,
-            View::Inbox => self.inbox,
-            View::All => self.all,
-            View::Done => self.done,
-            View::Trash => self.trash,
-        }
-    }
+    };
+    key(a)
+        .cmp(&key(b))
+        .then_with(|| a.sort_key.cmp(&b.sort_key))
+        .then_with(|| a.created_at.cmp(&b.created_at))
 }
 
-/// Four-section breakdown for the Today view.
-#[derive(Debug, Clone, Default)]
-pub struct TodayGroups {
-    pub overdue: Vec<Item>,
-    pub events: Vec<Item>,
-    pub todos: Vec<Item>,
-    pub done: Vec<Item>,
-}
-
-impl TodayGroups {
-    pub fn partition(items: &[Item], today: CivilDate, now: Timestamp) -> Self {
-        let mut groups = Self::default();
-        for item in items {
-            if item.status == ItemStatus::Done {
-                groups.done.push(item.clone());
-                continue;
-            }
-            let overdue = is_overdue(item, today, now);
-            if overdue {
-                groups.overdue.push(item.clone());
-            }
-            if item.kind == ItemKind::Event {
-                groups.events.push(item.clone());
-            } else if !overdue {
-                groups.todos.push(item.clone());
-            }
-        }
-        groups
-    }
-}
-
-/// Filter and sort items for a specific view.
-pub fn visible_items_for_view(
+/// Active (unfinished) items for Today's card:
+/// - Excludes deleted and completed items.
+/// - Excludes events that have already ended.
+/// - Returns all remaining todos and events sorted chronologically.
+pub fn today_active_items(
     all: &[Item],
-    view: View,
     today: CivilDate,
     now: Timestamp,
     tz: &TzName,
 ) -> Vec<Item> {
-    let mut filtered: Vec<Item> = filter_view(all, view, today, tz, 7)
-        .into_iter()
+    let mut result: Vec<Item> = all
+        .iter()
+        .filter(|item| {
+            if item.deleted_at.is_some() || item.status != ItemStatus::Open {
+                return false;
+            }
+            let Some(schedule) = &item.schedule else {
+                return false;
+            };
+            let (start, end) = schedule_date_span(schedule, tz);
+            match item.kind {
+                ItemKind::Todo => start <= today,
+                ItemKind::Event => start <= today && end >= today && !is_event_ended(item, today, now),
+            }
+        })
         .cloned()
         .collect();
-    dotodo_protocol::sort_items(&mut filtered, view, today, now, tz);
-    filtered
+    result.sort_by(|a, b| compare_chronological(a, b, tz));
+    result
+}
+
+/// All completed items AND ended events (non-deleted), sorted in reverse chronological order.
+pub fn done_items_desc(
+    all: &[Item],
+    today: CivilDate,
+    now: Timestamp,
+    tz: &TzName,
+) -> Vec<Item> {
+    let mut result: Vec<Item> = all
+        .iter()
+        .filter(|item| {
+            item.deleted_at.is_none()
+                && (item.status == ItemStatus::Done || is_event_ended(item, today, now))
+        })
+        .cloned()
+        .collect();
+    result.sort_by(|a, b| {
+        let ta = a
+            .completed_at
+            .or_else(|| ended_event_time(a, tz))
+            .unwrap_or(a.updated_at);
+        let tb = b
+            .completed_at
+            .or_else(|| ended_event_time(b, tz))
+            .unwrap_or(b.updated_at);
+        tb.cmp(&ta)
+            .then_with(|| b.updated_at.cmp(&a.updated_at))
+            .then_with(|| a.sort_key.cmp(&b.sort_key))
+    });
+    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dotodo_protocol::{ItemId, Priority, Schedule, SortKey};
+    use dotodo_protocol::{ItemId, Priority, SortKey};
 
     fn make_item(
+        title: &str,
         kind: ItemKind,
         status: ItemStatus,
         schedule: Option<Schedule>,
+        completed_at: Option<Timestamp>,
         deleted_at: Option<Timestamp>,
     ) -> Item {
         let now: Timestamp = "2026-12-18T10:00:00+08:00".parse().unwrap();
         Item {
             id: ItemId::new(),
             kind,
-            title: "item".into(),
+            title: title.into(),
             notes: String::new(),
             status,
             schedule,
@@ -152,7 +140,7 @@ mod tests {
             priority: Priority::NONE,
             tags: vec![],
             sort_key: SortKey::default(),
-            completed_at: None,
+            completed_at,
             deleted_at,
             created_at: now,
             updated_at: now,
@@ -162,77 +150,146 @@ mod tests {
     }
 
     #[test]
-    fn computes_all_view_counts_in_single_pass() {
+    fn hides_ended_events_and_sorts_today_chronologically() {
         let today = CivilDate::new(2026, 12, 18).unwrap();
+        let yesterday = CivilDate::new(2026, 12, 17).unwrap();
         let tz = TzName::new("Asia/Shanghai").unwrap();
-        let now: Timestamp = "2026-12-18T10:00:00+08:00".parse().unwrap();
+        let now: Timestamp = "2026-12-18T12:00:00+08:00".parse().unwrap();
 
-        let items = vec![
-            make_item(ItemKind::Todo, ItemStatus::Open, None, None),
-            make_item(
-                ItemKind::Todo,
-                ItemStatus::Open,
-                Some(Schedule::Date { date: today }),
-                None,
-            ),
-            make_item(
-                ItemKind::Event,
-                ItemStatus::Open,
-                Some(Schedule::Date {
-                    date: CivilDate::new(2026, 12, 20).unwrap(),
-                }),
-                None,
-            ),
-            make_item(ItemKind::Todo, ItemStatus::Done, None, None),
-            make_item(ItemKind::Todo, ItemStatus::Open, None, Some(now)),
+        let ended_event = make_item(
+            "晨会（已结束）",
+            ItemKind::Event,
+            ItemStatus::Open,
+            Some(Schedule::TimeRange {
+                start: "2026-12-18T09:00:00+08:00".parse().unwrap(),
+                end: "2026-12-18T10:00:00+08:00".parse().unwrap(),
+                tz: Some(tz.clone()),
+            }),
+            None,
+            None,
+        );
+        let ongoing_event = make_item(
+            "午间评审（进行中）",
+            ItemKind::Event,
+            ItemStatus::Open,
+            Some(Schedule::TimeRange {
+                start: "2026-12-18T11:30:00+08:00".parse().unwrap(),
+                end: "2026-12-18T12:30:00+08:00".parse().unwrap(),
+                tz: Some(tz.clone()),
+            }),
+            None,
+            None,
+        );
+        let afternoon_todo = make_item(
+            "提交周报",
+            ItemKind::Todo,
+            ItemStatus::Open,
+            Some(Schedule::Datetime {
+                at: "2026-12-18T14:00:00+08:00".parse().unwrap(),
+                tz: Some(tz.clone()),
+            }),
+            None,
+            None,
+        );
+        let evening_event = make_item(
+            "晚餐约会",
+            ItemKind::Event,
+            ItemStatus::Open,
+            Some(Schedule::TimeRange {
+                start: "2026-12-18T18:30:00+08:00".parse().unwrap(),
+                end: "2026-12-18T20:00:00+08:00".parse().unwrap(),
+                tz: Some(tz.clone()),
+            }),
+            None,
+            None,
+        );
+        let allday_todo = make_item(
+            "取快递",
+            ItemKind::Todo,
+            ItemStatus::Open,
+            Some(Schedule::Date { date: today }),
+            None,
+            None,
+        );
+        let overdue_todo = make_item(
+            "昨天遗留",
+            ItemKind::Todo,
+            ItemStatus::Open,
+            Some(Schedule::Date { date: yesterday }),
+            None,
+            None,
+        );
+        let done_today = make_item(
+            "已完成事项",
+            ItemKind::Todo,
+            ItemStatus::Done,
+            Some(Schedule::Date { date: today }),
+            Some(now),
+            None,
+        );
+
+        let all = vec![
+            evening_event,
+            allday_todo,
+            ended_event,
+            done_today,
+            afternoon_todo,
+            overdue_todo,
+            ongoing_event,
         ];
 
-        let c = ViewCounts::compute(&items, today, &tz, 7);
-        assert_eq!(c.inbox, 1);
-        assert_eq!(c.today, 1);
-        assert_eq!(c.upcoming, 2);
-        assert_eq!(c.all, 3);
-        assert_eq!(c.done, 1);
-        assert_eq!(c.trash, 1);
+        let active = today_active_items(&all, today, now, &tz);
+        let titles: Vec<&str> = active.iter().map(|i| i.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            vec!["昨天遗留", "午间评审（进行中）", "提交周报", "晚餐约会", "取快递"]
+        );
     }
 
     #[test]
-    fn partitions_today_groups_correctly() {
+    fn includes_ended_events_and_sorts_done_in_reverse_chronological_order() {
         let today = CivilDate::new(2026, 12, 18).unwrap();
-        let yesterday = CivilDate::new(2026, 12, 17).unwrap();
-        let now: Timestamp = "2026-12-18T10:00:00+08:00".parse().unwrap();
+        let tz = TzName::new("Asia/Shanghai").unwrap();
+        let now: Timestamp = "2026-12-18T16:00:00+08:00".parse().unwrap();
 
-        let items = vec![
+        let t1: Timestamp = "2026-12-18T08:00:00+08:00".parse().unwrap();
+        let t2_start: Timestamp = "2026-12-18T10:00:00+08:00".parse().unwrap();
+        let t2_end: Timestamp = "2026-12-18T11:30:00+08:00".parse().unwrap();
+        let t3: Timestamp = "2026-12-18T15:00:00+08:00".parse().unwrap();
+
+        let all = vec![
+            make_item("最早完成待办", ItemKind::Todo, ItemStatus::Done, None, Some(t1), None),
+            make_item("已删除完成", ItemKind::Todo, ItemStatus::Done, None, Some(t3), Some(t3)),
             make_item(
-                ItemKind::Todo,
-                ItemStatus::Open,
-                Some(Schedule::Date { date: yesterday }),
-                None,
-            ),
-            make_item(
+                "已结束日程",
                 ItemKind::Event,
                 ItemStatus::Open,
-                Some(Schedule::Date { date: today }),
+                Some(Schedule::TimeRange {
+                    start: t2_start,
+                    end: t2_end,
+                    tz: Some(tz.clone()),
+                }),
+                None,
                 None,
             ),
             make_item(
-                ItemKind::Todo,
+                "未结束日程",
+                ItemKind::Event,
                 ItemStatus::Open,
-                Some(Schedule::Date { date: today }),
+                Some(Schedule::TimeRange {
+                    start: "2026-12-18T17:00:00+08:00".parse().unwrap(),
+                    end: "2026-12-18T18:00:00+08:00".parse().unwrap(),
+                    tz: Some(tz.clone()),
+                }),
+                None,
                 None,
             ),
-            make_item(
-                ItemKind::Todo,
-                ItemStatus::Done,
-                Some(Schedule::Date { date: today }),
-                None,
-            ),
+            make_item("最新完成待办", ItemKind::Todo, ItemStatus::Done, None, Some(t3), None),
+            make_item("未完成待办", ItemKind::Todo, ItemStatus::Open, None, None, None),
         ];
 
-        let g = TodayGroups::partition(&items, today, now);
-        assert_eq!(g.overdue.len(), 1);
-        assert_eq!(g.events.len(), 1);
-        assert_eq!(g.todos.len(), 1);
-        assert_eq!(g.done.len(), 1);
+        let done = done_items_desc(&all, today, now, &tz);
+        let titles: Vec<&str> = done.iter().map(|i| i.title.as_str()).collect();
+        assert_eq!(titles, vec!["最新完成待办", "已结束日程", "最早完成待办"]);
     }
 }

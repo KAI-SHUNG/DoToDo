@@ -25,6 +25,12 @@ pub fn IconCalendar(#[prop(default = 16)] size: u32) -> impl IntoView {
     }
 }
 
+/// Dedicated calendar icon for event item rows (aligned with `TodoCheck`).
+#[component]
+pub fn IconEventCalendar(#[prop(default = 20)] size: u32) -> impl IntoView {
+    view! { <IconCalendar size=size /> }
+}
+
 #[component]
 pub fn IconClock(#[prop(default = 16)] size: u32) -> impl IntoView {
     view! {
@@ -81,6 +87,43 @@ pub fn IconLogout(#[prop(default = 16)] size: u32) -> impl IntoView {
             <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
             <polyline points="16 17 21 12 16 7"/>
             <line x1="21" x2="9" y1="12" y2="12"/>
+        </svg>
+    }
+}
+
+#[component]
+pub fn IconTodo(#[prop(default = 28)] size: u32) -> impl IntoView {
+    view! {
+        <svg xmlns="http://www.w3.org/2000/svg" width=size height=size viewBox="0 0 24 24"
+             fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="5" width="6" height="6" rx="1"/>
+            <path d="m3 17 2 2 4-4"/>
+            <path d="M13 6h8"/>
+            <path d="M13 12h8"/>
+            <path d="M13 18h8"/>
+        </svg>
+    }
+}
+
+#[component]
+pub fn IconChevronRight(#[prop(default = 18)] size: u32) -> impl IntoView {
+    view! {
+        <svg xmlns="http://www.w3.org/2000/svg" width=size height=size viewBox="0 0 24 24"
+             fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m9 18 6-6-6-6"/>
+        </svg>
+    }
+}
+
+#[component]
+pub fn IconChevronLeft(#[prop(default = 18)] size: u32) -> impl IntoView {
+    view! {
+        <svg xmlns="http://www.w3.org/2000/svg" width=size height=size viewBox="0 0 24 24"
+             fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m15 18-6-6 6-6"/>
         </svg>
     }
 }

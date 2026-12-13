@@ -3,6 +3,7 @@ use dotodo_protocol::ItemId;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WebRoute {
     List,
+    Done,
     NewItem,
     EditItem(ItemId),
     Settings,
@@ -13,6 +14,9 @@ pub fn parse_route_path(pathname: &str) -> WebRoute {
     let trimmed = pathname.trim_matches('/');
     if trimmed.is_empty() {
         return WebRoute::List;
+    }
+    if trimmed == "done" {
+        return WebRoute::Done;
     }
     if trimmed == "new" {
         return WebRoute::NewItem;
@@ -31,6 +35,7 @@ pub fn parse_route_path(pathname: &str) -> WebRoute {
 pub fn route_to_path(route: &WebRoute) -> String {
     match route {
         WebRoute::List => "/".to_string(),
+        WebRoute::Done => "/done".to_string(),
         WebRoute::NewItem => "/new".to_string(),
         WebRoute::EditItem(id) => format!("/item/{id}"),
         WebRoute::Settings => "/settings".to_string(),
@@ -68,6 +73,8 @@ mod tests {
         assert_eq!(route_to_path(&WebRoute::EditItem(id)), path);
 
         assert_eq!(parse_route_path("/"), WebRoute::List);
+        assert_eq!(parse_route_path("/done"), WebRoute::Done);
+        assert_eq!(route_to_path(&WebRoute::Done), "/done");
         assert_eq!(parse_route_path("/new"), WebRoute::NewItem);
         assert_eq!(parse_route_path("/settings"), WebRoute::Settings);
         assert_eq!(parse_route_path("/item/not-a-uuid"), WebRoute::List);

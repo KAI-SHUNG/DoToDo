@@ -72,13 +72,24 @@ impl ItemService {
     }
 
     pub async fn toggle_complete(&self, id: ItemId, done: bool) -> Result<Item, UiError> {
-        let updated = if done {
-            self.backend.complete_item(id).await?
+        let previous = self.store.set_item_status_local(id, done, Timestamp::now());
+        let res = if done {
+            self.backend.complete_item(id).await
         } else {
-            self.backend.reopen_item(id).await?
+            self.backend.reopen_item(id).await
         };
-        self.store.upsert_item(updated.clone());
-        Ok(updated)
+        match res {
+            Ok(updated) => {
+                self.store.upsert_item(updated.clone());
+                Ok(updated)
+            }
+            Err(err) => {
+                if let Some(prev) = previous {
+                    self.store.upsert_item(prev);
+                }
+                Err(err)
+            }
+        }
     }
 
     pub async fn delete_item(&self, id: ItemId) -> Result<(), UiError> {

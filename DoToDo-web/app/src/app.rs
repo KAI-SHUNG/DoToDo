@@ -2,17 +2,15 @@ use crate::auth::{StoredCredential, clear_credential, load_credential};
 use crate::backend::HttpBackend;
 use crate::config::RuntimeConfig;
 use crate::pages::{
-    list::ListPage, login::LoginPage, new_item::ItemFormPage, settings::SettingsPage,
+    done::DonePage, list::ListPage, login::LoginPage, new_item::ItemFormPage,
+    settings::SettingsPage,
 };
 use crate::router::{WebRoute, current_route, sync_browser_url};
 use crate::services::WebServices;
 use crate::store::AppStore;
 use crate::sync::SyncController;
-use dotodo_protocol::Item;
-use dotodo_ui::{
-    IconButton, UiError,
-    icons::{IconLogout, IconSettings},
-};
+use dotodo_protocol::{Item, ItemId};
+use dotodo_ui::UiError;
 use leptos::prelude::*;
 
 async fn bootstrap_session(
@@ -35,45 +33,69 @@ fn AuthenticatedShell(
     on_logout: Callback<()>,
 ) -> impl IntoView {
     let store = expect_context::<AppStore>();
+    let items_svc = StoredValue::new(services.items.clone());
     provide_context(services);
+
+    let (return_route, set_return_route) = signal(WebRoute::List);
 
     let navigate = move |next: WebRoute| {
         sync_browser_url(&next);
         set_route.set(next);
     };
 
+    // Shell-scoped callbacks survive List <-> Done route transitions so pending completions commit cleanly.
+    let on_toggle_item = Callback::new(move |(id, done): (ItemId, bool)| {
+        let svc = items_svc.get_value();
+        wasm_bindgen_futures::spawn_local(async move {
+            let _ = svc.toggle_complete(id, done).await;
+        });
+    });
+
+    let on_delete_item = Callback::new(move |id: ItemId| {
+        let svc = items_svc.get_value();
+        wasm_bindgen_futures::spawn_local(async move {
+            let _ = svc.delete_item(id).await;
+        });
+    });
+
     view! {
         <div class="web-shell">
-            <Show when=move || !matches!(route.get(), WebRoute::NewItem | WebRoute::EditItem(_))>
-                <header class="web-topbar">
-                    <span class="web-brand">{app_name.clone()}</span>
-                    <div class="web-topbar-actions desktop-only-actions">
-                        <IconButton
-                            label="设置"
-                            on_click=Callback::new(move |_| navigate(WebRoute::Settings))
-                        >
-                            <IconSettings size=18 />
-                        </IconButton>
-                        <IconButton label="退出登录" on_click=on_logout>
-                            <IconLogout size=18 />
-                        </IconButton>
-                    </div>
-                </header>
-            </Show>
-
             {move || match route.get() {
                 WebRoute::List => view! {
                     <ListPage
-                        on_open_new=Callback::new(move |_| navigate(WebRoute::NewItem))
-                        on_open_edit=Callback::new(move |it: Item| navigate(WebRoute::EditItem(it.id)))
+                        app_name=app_name.clone()
+                        on_open_new=Callback::new(move |_| {
+                            set_return_route.set(WebRoute::List);
+                            navigate(WebRoute::NewItem);
+                        })
+                        on_open_edit=Callback::new(move |it: Item| {
+                            set_return_route.set(WebRoute::List);
+                            navigate(WebRoute::EditItem(it.id));
+                        })
+                        on_open_done=Callback::new(move |_| navigate(WebRoute::Done))
                         on_open_settings=Callback::new(move |_| navigate(WebRoute::Settings))
+                        on_logout=on_logout
+                        on_toggle_item=on_toggle_item
+                        on_delete_item=on_delete_item
+                    />
+                }
+                .into_any(),
+                WebRoute::Done => view! {
+                    <DonePage
+                        on_back=Callback::new(move |_| navigate(WebRoute::List))
+                        on_open_edit=Callback::new(move |it: Item| {
+                            set_return_route.set(WebRoute::Done);
+                            navigate(WebRoute::EditItem(it.id));
+                        })
+                        on_toggle_item=on_toggle_item
+                        on_delete_item=on_delete_item
                     />
                 }
                 .into_any(),
                 WebRoute::NewItem => view! {
                     <ItemFormPage
                         item=None
-                        on_close=Callback::new(move |_| navigate(WebRoute::List))
+                        on_close=Callback::new(move |_| navigate(return_route.get_untracked()))
                     />
                 }
                 .into_any(),
@@ -83,7 +105,7 @@ fn AuthenticatedShell(
                         Some(it) => view! {
                             <ItemFormPage
                                 item=Some(it)
-                                on_close=Callback::new(move |_| navigate(WebRoute::List))
+                                on_close=Callback::new(move |_| navigate(return_route.get_untracked()))
                             />
                         }
                         .into_any(),
@@ -96,7 +118,6 @@ fn AuthenticatedShell(
                 WebRoute::Settings => view! {
                     <SettingsPage
                         on_back=Callback::new(move |_| navigate(WebRoute::List))
-                        on_logout=on_logout
                     />
                 }
                 .into_any(),
