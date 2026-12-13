@@ -1,13 +1,22 @@
 use crate::backend::HttpBackend;
-use crate::store::AppStore;
+use crate::store::{AppStore, UndoAction};
 use dotodo_protocol::{
-    CivilDate, ItemKind, NewItem, NewReminder, Priority, Schedule, Timestamp, Trigger, TzName,
-    View, validate_new_item,
+    CivilDate, Item, ItemKind, NewItem, NewReminder, PatchItem, Priority, Schedule, Timestamp,
+    Trigger, TzName, View, validate_new_item, validate_patch_item,
 };
-use dotodo_ui::Backend;
-use jiff::civil::{DateTime, Time};
+use dotodo_ui::{
+    Backend,
+    format::{format_hm, format_relative_date},
+};
+use jiff::civil::{Date, DateTime, Time, Weekday};
 use jiff::tz::TimeZone;
 use leptos::prelude::*;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ActiveDrawer {
+    Date,
+    Time,
+}
 
 fn build_timestamp(date: CivilDate, hhmm: &str, tz: &TzName) -> Option<Timestamp> {
     let (h_str, m_str) = hhmm.split_once(':')?;
@@ -20,32 +29,148 @@ fn build_timestamp(date: CivilDate, hhmm: &str, tz: &TzName) -> Option<Timestamp
     Some(Timestamp(zoned.timestamp()))
 }
 
+fn weekday_sunday_zero(w: Weekday) -> usize {
+    match w {
+        Weekday::Sunday => 0,
+        Weekday::Monday => 1,
+        Weekday::Tuesday => 2,
+        Weekday::Wednesday => 3,
+        Weekday::Thursday => 4,
+        Weekday::Friday => 5,
+        Weekday::Saturday => 6,
+    }
+}
+
+fn shift_month(year: i16, month: i8, delta: i8) -> (i16, i8) {
+    let total = (year as i32) * 12 + (month as i32 - 1) + (delta as i32);
+    let new_year = (total.div_euclid(12)) as i16;
+    let new_month = (total.rem_euclid(12) + 1) as i8;
+    (new_year, new_month)
+}
+
+fn reminder_option_from_item(item: &Item) -> String {
+    if item.reminders.is_empty() {
+        return "none".to_string();
+    }
+    match item.reminders[0].trigger {
+        Trigger::Before { minutes: 0 } => "0".to_string(),
+        Trigger::Before { minutes: 10 } => "10".to_string(),
+        Trigger::Before { minutes: 15 } => "15".to_string(),
+        Trigger::Before { minutes: 30 } => "30".to_string(),
+        Trigger::Before { minutes: 60 } => "60".to_string(),
+        Trigger::Before { minutes: 1440 } => "1440".to_string(),
+        _ => "default".to_string(),
+    }
+}
+
+/// Unified Create / Edit page matching iOS Reminders flat layout (08-ui-design §3.3).
 #[component]
-pub fn NewItemPage(
+pub fn ItemFormPage(
     backend: HttpBackend,
     store: AppStore,
-    #[prop(optional, into)] initial_title: String,
+    item: Option<Item>,
     on_close: Callback<()>,
 ) -> impl IntoView {
-    let default_date_on = store.active_view.get_untracked() != View::Inbox;
-    let init_date_str = store.today.get_untracked().to_string();
+    let is_edit = item.is_some();
+    let edit_meta = item
+        .as_ref()
+        .map(|it| (it.id, it.version, it.kind, it.schedule.clone()));
+    let today_init = store.today.get_untracked();
+    let tz_init = store.tz.get_untracked();
 
-    let (title, set_title) = signal(initial_title);
-    let (notes, set_notes) = signal(String::new());
-    let (kind, set_kind) = signal(ItemKind::Todo);
-    let (date_enabled, set_date_enabled) = signal(default_date_on);
-    let (date_str, set_date_str) = signal(init_date_str);
-    let (time_enabled, set_time_enabled) = signal(false);
-    let (start_time, set_start_time) = signal("09:00".to_string());
-    let (end_time, set_end_time) = signal("10:00".to_string());
-    let (reminder_opt, set_reminder_opt) = signal("default".to_string());
-    let (priority, set_priority) = signal(Priority::NONE);
-    let (tags_text, set_tags_text) = signal(String::new());
+    // Initial field values from existing item (edit) or current view defaults (create)
+    let (
+        init_title,
+        init_notes,
+        init_kind,
+        init_date_on,
+        init_date,
+        init_time_on,
+        init_start_t,
+        init_end_t,
+        init_rem,
+        init_prio,
+        init_tags,
+    ) = if let Some(it) = &item {
+        let (d_on, d_val, t_on, s_t, e_t) = match &it.schedule {
+            None => (false, today_init, false, "09:00".to_string(), "10:00".to_string()),
+            Some(Schedule::Date { date }) => (true, *date, false, "09:00".to_string(), "10:00".to_string()),
+            Some(Schedule::DateRange { start, .. }) => (true, *start, false, "09:00".to_string(), "10:00".to_string()),
+            Some(Schedule::Datetime { at, tz }) => {
+                let z = tz.as_ref().unwrap_or(&tz_init);
+                let hm = format_hm(*at, z);
+                (true, at.to_civil_date(z), true, hm, "10:00".to_string())
+            }
+            Some(Schedule::TimeRange { start, end, tz }) => {
+                let z = tz.as_ref().unwrap_or(&tz_init);
+                (
+                    true,
+                    start.to_civil_date(z),
+                    true,
+                    format_hm(*start, z),
+                    format_hm(*end, z),
+                )
+            }
+        };
+        (
+            it.title.clone(),
+            it.notes.clone(),
+            it.kind,
+            d_on,
+            d_val,
+            t_on,
+            s_t,
+            e_t,
+            reminder_option_from_item(it),
+            it.priority,
+            it.tags.join(", "),
+        )
+    } else {
+        let default_date_on = store.active_view.get_untracked() != View::Inbox;
+        (
+            String::new(),
+            String::new(),
+            ItemKind::Todo,
+            default_date_on,
+            today_init,
+            false,
+            "09:00".to_string(),
+            "10:00".to_string(),
+            "default".to_string(),
+            Priority::NONE,
+            String::new(),
+        )
+    };
+
+    let title_ref = NodeRef::<leptos::html::Input>::new();
+    if !is_edit {
+        Effect::new(move |_| {
+            if let Some(el) = title_ref.get() {
+                let _ = el.focus();
+            }
+        });
+    }
+
+    let (title, set_title) = signal(init_title);
+    let (notes, set_notes) = signal(init_notes);
+    let (kind, set_kind) = signal(init_kind);
+    let (date_enabled, set_date_enabled) = signal(init_date_on);
+    let (selected_date, set_selected_date) = signal(init_date);
+    let (cal_year, set_cal_year) = signal(init_date.year());
+    let (cal_month, set_cal_month) = signal(init_date.month());
+    let (time_enabled, set_time_enabled) = signal(init_time_on);
+    let (start_time, set_start_time) = signal(init_start_t);
+    let (end_time, set_end_time) = signal(init_end_t);
+    let (drawer, set_drawer) = signal(Option::<ActiveDrawer>::None);
+    let (reminder_opt, set_reminder_opt) = signal(init_rem);
+    let (priority, set_priority) = signal(init_prio);
+    let (tags_text, set_tags_text) = signal(init_tags);
     let (submitting, set_submitting) = signal(false);
     let (error, set_error) = signal(Option::<String>::None);
 
     let can_submit = Memo::new(move |_| !title.get().trim().is_empty() && !submitting.get());
     let backend_sv = StoredValue::new(backend);
+    let edit_meta_sv = StoredValue::new(edit_meta);
 
     let handle_submit = move |_| {
         if !can_submit.get_untracked() {
@@ -54,48 +179,37 @@ pub fn NewItemPage(
         let cur_kind = kind.get_untracked();
         let tz = store.tz.get_untracked();
         let has_date = date_enabled.get_untracked() || cur_kind == ItemKind::Event;
+        let sel_date = selected_date.get_untracked();
 
         let schedule = if !has_date {
             None
-        } else {
-            let parsed_date = match date_str.get_untracked().parse::<CivilDate>() {
-                Ok(d) => d,
-                Err(_) => {
-                    set_error.set(Some("请选择有效日期".to_string()));
-                    return;
-                }
+        } else if time_enabled.get_untracked() {
+            let Some(start_ts) = build_timestamp(sel_date, &start_time.get_untracked(), &tz) else {
+                set_error.set(Some("请选择有效时间".to_string()));
+                return;
             };
-            if time_enabled.get_untracked() {
-                let Some(start_ts) = build_timestamp(parsed_date, &start_time.get_untracked(), &tz)
-                else {
-                    set_error.set(Some("请选择有效时间".to_string()));
+            if cur_kind == ItemKind::Event {
+                let Some(end_ts) = build_timestamp(sel_date, &end_time.get_untracked(), &tz) else {
+                    set_error.set(Some("请选择有效结束时间".to_string()));
                     return;
                 };
-                if cur_kind == ItemKind::Event {
-                    let Some(end_ts) =
-                        build_timestamp(parsed_date, &end_time.get_untracked(), &tz)
-                    else {
-                        set_error.set(Some("请选择有效结束时间".to_string()));
-                        return;
-                    };
-                    if end_ts <= start_ts {
-                        set_error.set(Some("结束时间必须晚于开始时间".to_string()));
-                        return;
-                    }
-                    Some(Schedule::TimeRange {
-                        start: start_ts,
-                        end: end_ts,
-                        tz: Some(tz.clone()),
-                    })
-                } else {
-                    Some(Schedule::Datetime {
-                        at: start_ts,
-                        tz: Some(tz.clone()),
-                    })
+                if end_ts <= start_ts {
+                    set_error.set(Some("结束时间必须晚于开始时间".to_string()));
+                    return;
                 }
+                Some(Schedule::TimeRange {
+                    start: start_ts,
+                    end: end_ts,
+                    tz: Some(tz.clone()),
+                })
             } else {
-                Some(Schedule::Date { date: parsed_date })
+                Some(Schedule::Datetime {
+                    at: start_ts,
+                    tz: Some(tz.clone()),
+                })
             }
+        } else {
+            Some(Schedule::Date { date: sel_date })
         };
 
         let reminders = match reminder_opt.get_untracked().as_str() {
@@ -135,41 +249,110 @@ pub fn NewItemPage(
             .filter(|s| !s.is_empty())
             .collect();
 
-        let input = NewItem {
-            kind: cur_kind,
-            title: title.get_untracked().trim().to_string(),
-            notes: notes.get_untracked(),
-            schedule,
-            reminders,
-            priority: priority.get_untracked(),
-            tags,
-        };
-
-        if let Err(err) = validate_new_item(&input) {
-            set_error.set(Some(err.message));
-            return;
+        if let Some((id, ver, orig_kind, orig_schedule)) = edit_meta_sv.get_value() {
+            let patch = PatchItem {
+                kind: Some(cur_kind),
+                title: Some(title.get_untracked().trim().to_string()),
+                notes: Some(notes.get_untracked()),
+                schedule: Some(schedule),
+                reminders,
+                priority: Some(priority.get_untracked()),
+                tags: Some(tags),
+                status: None,
+            };
+            if let Err(err) = validate_patch_item(&patch, orig_kind, orig_schedule.as_ref()) {
+                set_error.set(Some(err.message));
+                return;
+            }
+            set_error.set(None);
+            set_submitting.set(true);
+            let b = backend_sv.get_value();
+            wasm_bindgen_futures::spawn_local(async move {
+                match b.patch_item(id, patch, ver).await {
+                    Ok(updated) => {
+                        store.upsert_item(updated);
+                        set_submitting.set(false);
+                        on_close.run(());
+                    }
+                    Err(err) => {
+                        set_submitting.set(false);
+                        set_error.set(Some(err.to_string()));
+                    }
+                }
+            });
+        } else {
+            let input = NewItem {
+                kind: cur_kind,
+                title: title.get_untracked().trim().to_string(),
+                notes: notes.get_untracked(),
+                schedule,
+                reminders,
+                priority: priority.get_untracked(),
+                tags,
+            };
+            if let Err(err) = validate_new_item(&input) {
+                set_error.set(Some(err.message));
+                return;
+            }
+            set_error.set(None);
+            set_submitting.set(true);
+            let b = backend_sv.get_value();
+            wasm_bindgen_futures::spawn_local(async move {
+                match b.create_item(input).await {
+                    Ok(created) => {
+                        store.upsert_item(created);
+                        set_submitting.set(false);
+                        on_close.run(());
+                    }
+                    Err(err) => {
+                        set_submitting.set(false);
+                        set_error.set(Some(err.to_string()));
+                    }
+                }
+            });
         }
+    };
 
-        set_error.set(None);
-        set_submitting.set(true);
+    let handle_delete = move |_| {
+        let Some((id, _, _, _)) = edit_meta_sv.get_value() else {
+            return;
+        };
         let b = backend_sv.get_value();
         wasm_bindgen_futures::spawn_local(async move {
-            match b.create_item(input).await {
-                Ok(created) => {
-                    store.upsert_item(created);
-                    set_submitting.set(false);
+            match b.delete_item(id).await {
+                Ok(()) => {
+                    store.items.update(|m| {
+                        m.remove(&id);
+                    });
+                    store.save_snapshot();
+                    store.show_toast("已删除", Some(UndoAction::Restore(id)));
                     on_close.run(());
                 }
-                Err(err) => {
-                    set_submitting.set(false);
-                    set_error.set(Some(err.to_string()));
-                }
+                Err(err) => set_error.set(Some(err.to_string())),
             }
         });
     };
 
+    let date_subtitle = move || {
+        if !date_enabled.get() {
+            return None;
+        }
+        Some(format_relative_date(selected_date.get(), store.today.get()))
+    };
+
+    let time_subtitle = move || {
+        if !time_enabled.get() {
+            return None;
+        }
+        if kind.get() == ItemKind::Event {
+            Some(format!("{}–{}", start_time.get(), end_time.get()))
+        } else {
+            Some(start_time.get())
+        }
+    };
+
     view! {
-        <div class="sheet-page" role="dialog" aria-modal="true" aria-label="新提醒事项">
+        <div class="sheet-page" role="dialog" aria-modal="true" aria-label=if is_edit { "编辑事项" } else { "新提醒事项" }>
             <header class="sheet-header">
                 <button
                     type="button"
@@ -178,14 +361,22 @@ pub fn NewItemPage(
                 >
                     "取消"
                 </button>
-                <h2 class="sheet-title">"新提醒事项"</h2>
+                <h2 class="sheet-title">{if is_edit { "编辑事项" } else { "新提醒事项" }}</h2>
                 <button
                     type="button"
                     class="sheet-text-btn sheet-text-btn-primary"
                     disabled=move || !can_submit.get()
                     on:click=handle_submit
                 >
-                    {move || if submitting.get() { "添加中" } else { "添加" }}
+                    {move || {
+                        if submitting.get() {
+                            if is_edit { "保存中" } else { "添加中" }
+                        } else if is_edit {
+                            "保存"
+                        } else {
+                            "添加"
+                        }
+                    }}
                 </button>
             </header>
 
@@ -193,10 +384,11 @@ pub fn NewItemPage(
                 // Card 1: 标题 + 备注
                 <section class="form-card">
                     <input
+                        node_ref=title_ref
                         class="form-plain-input"
                         type="text"
                         placeholder="标题"
-                        autofocus=true
+                        autofocus=!is_edit
                         prop:value=move || title.get()
                         on:input=move |ev| set_title.set(event_target_value(&ev))
                     />
@@ -210,7 +402,7 @@ pub fn NewItemPage(
                     ></textarea>
                 </section>
 
-                // Card 2: 类型 / 日期 / 时间 / 提醒
+                // Card 2: 类型 / 日期(抽屉) / 时间(抽屉) / 提醒
                 <section class="form-card">
                     <div class="form-row">
                         <span class="form-row-label">"类型"</span>
@@ -239,9 +431,28 @@ pub fn NewItemPage(
 
                     <div class="form-divider"></div>
 
-                    <div class="form-row">
-                        <span class="form-row-label">"日期"</span>
-                        <label class="ios-switch">
+                    // Date row: click row to expand/collapse inline calendar drawer
+                    <div
+                        class="form-row form-row-clickable"
+                        on:click=move |_| {
+                            if !date_enabled.get() {
+                                set_date_enabled.set(true);
+                                set_drawer.set(Some(ActiveDrawer::Date));
+                            } else if drawer.get() == Some(ActiveDrawer::Date) {
+                                set_drawer.set(None);
+                            } else {
+                                let d = selected_date.get();
+                                set_cal_year.set(d.year());
+                                set_cal_month.set(d.month());
+                                set_drawer.set(Some(ActiveDrawer::Date));
+                            }
+                        }
+                    >
+                        <div class="form-row-stack">
+                            <span class="form-row-label">"日期"</span>
+                            {move || date_subtitle().map(|s| view! { <span class="form-row-value">{s}</span> })}
+                        </div>
+                        <label class="ios-switch" on:click=|ev| ev.stop_propagation()>
                             <input
                                 type="checkbox"
                                 prop:checked=move || date_enabled.get()
@@ -249,30 +460,136 @@ pub fn NewItemPage(
                                 on:change=move |ev| {
                                     let on = event_target_checked(&ev);
                                     set_date_enabled.set(on);
-                                    if !on {
+                                    if on {
+                                        let d = selected_date.get();
+                                        set_cal_year.set(d.year());
+                                        set_cal_month.set(d.month());
+                                        set_drawer.set(Some(ActiveDrawer::Date));
+                                    } else {
                                         set_time_enabled.set(false);
+                                        set_drawer.set(None);
                                     }
                                 }
                             />
                             <span class="ios-switch-track"></span>
                         </label>
                     </div>
-                    <Show when=move || date_enabled.get()>
-                        <div class="form-subrow">
-                            <input
-                                class="dtd-input"
-                                type="date"
-                                prop:value=move || date_str.get()
-                                on:change=move |ev| set_date_str.set(event_target_value(&ev))
-                            />
+
+                    // Inline iOS-style calendar drawer
+                    <Show when=move || date_enabled.get() && drawer.get() == Some(ActiveDrawer::Date)>
+                        <div class="inline-calendar">
+                            <div class="cal-header">
+                                <span class="cal-month-label">
+                                    {move || format!("{}年{}月", cal_year.get(), cal_month.get())}
+                                </span>
+                                <div class="cal-nav">
+                                    <button
+                                        type="button"
+                                        class="cal-nav-btn"
+                                        aria-label="上个月"
+                                        on:click=move |_| {
+                                            let (y, m) = shift_month(cal_year.get(), cal_month.get(), -1);
+                                            set_cal_year.set(y);
+                                            set_cal_month.set(m);
+                                        }
+                                    >
+                                        "‹"
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="cal-nav-btn"
+                                        aria-label="下个月"
+                                        on:click=move |_| {
+                                            let (y, m) = shift_month(cal_year.get(), cal_month.get(), 1);
+                                            set_cal_year.set(y);
+                                            set_cal_month.set(m);
+                                        }
+                                    >
+                                        "›"
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="cal-weekdays">
+                                <span>"周日"</span>
+                                <span>"周一"</span>
+                                <span>"周二"</span>
+                                <span>"周三"</span>
+                                <span>"周四"</span>
+                                <span>"周五"</span>
+                                <span>"周六"</span>
+                            </div>
+
+                            <div class="cal-grid">
+                                {move || {
+                                    let y = cal_year.get();
+                                    let m = cal_month.get();
+                                    let sel = selected_date.get();
+                                    let today = store.today.get();
+                                    let Ok(first) = Date::new(y, m, 1) else {
+                                        return Vec::new();
+                                    };
+                                    let leading = weekday_sunday_zero(first.weekday());
+                                    let days_in_month = first.days_in_month();
+
+                                    let mut cells = Vec::with_capacity(leading + days_in_month as usize);
+                                    for _ in 0..leading {
+                                        cells.push(view! { <span class="cal-cell-empty"></span> }.into_any());
+                                    }
+                                    for day in 1..=days_in_month {
+                                        let Ok(d) = CivilDate::new(y, m, day) else {
+                                            continue;
+                                        };
+                                        let is_sel = d == sel;
+                                        let is_today = d == today;
+                                        let cls = if is_sel {
+                                            "cal-day is-selected"
+                                        } else if is_today {
+                                            "cal-day is-today"
+                                        } else {
+                                            "cal-day"
+                                        };
+                                        cells.push(
+                                            view! {
+                                                <button
+                                                    type="button"
+                                                    class=cls
+                                                    on:click=move |_| set_selected_date.set(d)
+                                                >
+                                                    {day.to_string()}
+                                                </button>
+                                            }
+                                            .into_any(),
+                                        );
+                                    }
+                                    cells
+                                }}
+                            </div>
                         </div>
                     </Show>
 
                     <div class="form-divider"></div>
 
-                    <div class="form-row">
-                        <span class="form-row-label">"时间"</span>
-                        <label class="ios-switch">
+                    // Time row: click row to expand/collapse inline time drawer (collapses date drawer)
+                    <div
+                        class="form-row form-row-clickable"
+                        on:click=move |_| {
+                            if !time_enabled.get() {
+                                set_date_enabled.set(true);
+                                set_time_enabled.set(true);
+                                set_drawer.set(Some(ActiveDrawer::Time));
+                            } else if drawer.get() == Some(ActiveDrawer::Time) {
+                                set_drawer.set(None);
+                            } else {
+                                set_drawer.set(Some(ActiveDrawer::Time));
+                            }
+                        }
+                    >
+                        <div class="form-row-stack">
+                            <span class="form-row-label">"时间"</span>
+                            {move || time_subtitle().map(|s| view! { <span class="form-row-value">{s}</span> })}
+                        </div>
+                        <label class="ios-switch" on:click=|ev| ev.stop_propagation()>
                             <input
                                 type="checkbox"
                                 prop:checked=move || time_enabled.get()
@@ -281,29 +598,36 @@ pub fn NewItemPage(
                                     set_time_enabled.set(on);
                                     if on {
                                         set_date_enabled.set(true);
+                                        set_drawer.set(Some(ActiveDrawer::Time));
+                                    } else if drawer.get() == Some(ActiveDrawer::Time) {
+                                        set_drawer.set(None);
                                     }
                                 }
                             />
                             <span class="ios-switch-track"></span>
                         </label>
                     </div>
-                    <Show when=move || time_enabled.get()>
-                        <div class="form-subrow form-time-pair">
-                            <input
-                                class="dtd-input"
-                                type="time"
-                                prop:value=move || start_time.get()
-                                on:change=move |ev| set_start_time.set(event_target_value(&ev))
-                            />
-                            <Show when=move || kind.get() == ItemKind::Event>
-                                <span class="form-time-sep">"–"</span>
+
+                    // Inline time drawer
+                    <Show when=move || time_enabled.get() && drawer.get() == Some(ActiveDrawer::Time)>
+                        <div class="inline-time-drawer">
+                            <div class="form-time-pair">
                                 <input
                                     class="dtd-input"
                                     type="time"
-                                    prop:value=move || end_time.get()
-                                    on:change=move |ev| set_end_time.set(event_target_value(&ev))
+                                    prop:value=move || start_time.get()
+                                    on:change=move |ev| set_start_time.set(event_target_value(&ev))
                                 />
-                            </Show>
+                                <Show when=move || kind.get() == ItemKind::Event>
+                                    <span class="form-time-sep">"–"</span>
+                                    <input
+                                        class="dtd-input"
+                                        type="time"
+                                        prop:value=move || end_time.get()
+                                        on:change=move |ev| set_end_time.set(event_target_value(&ev))
+                                    />
+                                </Show>
+                            </div>
                         </div>
                     </Show>
 
@@ -361,6 +685,18 @@ pub fn NewItemPage(
                         />
                     </div>
                 </section>
+
+                {is_edit.then(|| view! {
+                    <section class="form-card">
+                        <button
+                            type="button"
+                            class="form-danger-btn"
+                            on:click=handle_delete
+                        >
+                            "删除此事项"
+                        </button>
+                    </section>
+                })}
 
                 <Show when=move || error.get().is_some()>
                     <div class="dtd-editor-error" role="alert">

@@ -48,11 +48,9 @@ pub fn SettingsPage(
             match b.client().create_channel(&input).await {
                 Ok(ch) => {
                     set_bark_key.set(String::new());
-                    store
-                        .toast
-                        .set(Some(format!("已添加 Bark 通道「{}」", ch.name)));
+                    store.show_toast(format!("已添加 Bark 通道「{}」", ch.name), None);
                 }
-                Err(err) => store.toast.set(Some(format!("添加失败：{err}"))),
+                Err(err) => store.show_toast(format!("添加失败：{err}"), None),
             }
         });
     });

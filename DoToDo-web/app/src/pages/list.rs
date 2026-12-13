@@ -1,11 +1,11 @@
 use crate::backend::HttpBackend;
-use crate::store::AppStore;
+use crate::store::{AppStore, UndoAction};
 use dotodo_protocol::{
-    CivilDate, Item, ItemId, ItemKind, ItemStatus, PatchItem, Timestamp, TzName, View,
-    filter_view, is_overdue, sort_items,
+    CivilDate, Item, ItemId, ItemKind, ItemStatus, Timestamp, TzName, View, filter_view,
+    is_overdue, sort_items,
 };
 use dotodo_ui::{
-    Backend, Card, ConnDot, ItemEditor, TodoCheck,
+    Backend, Card, ConnDot, TodoCheck,
     format::format_schedule,
     icons::{IconBell, IconSettings},
 };
@@ -40,7 +40,8 @@ fn CleanItemRow(
     now: Timestamp,
     tz: TzName,
     on_toggle: Callback<(ItemId, bool)>,
-    on_select: Callback<ItemId>,
+    on_edit: Callback<Item>,
+    on_delete: Callback<ItemId>,
 ) -> impl IntoView {
     let id = item.id;
     let done = item.status == ItemStatus::Done;
@@ -54,50 +55,160 @@ fn CleanItemRow(
     let tags = item.tags.clone();
     let title = item.title.clone();
     let has_sub = schedule_label.is_some() || has_reminders || !tags.is_empty();
+    let item_sv = StoredValue::new(item);
+
+    // Two-stage left-swipe state
+    let wrap_ref = NodeRef::<leptos::html::Div>::new();
+    let (offset_x, set_offset_x) = signal(0.0f64);
+    let (dragging, set_dragging) = signal(false);
+    let (full_armed, set_full_armed) = signal(false);
+    let (touch_start, set_touch_start) = signal(Option::<(f64, f64, f64, f64)>::None); // (x, y, base_offset, width)
+
+    let on_touchstart = move |ev: web_sys::TouchEvent| {
+        if let Some(t) = ev.touches().get(0) {
+            let width = wrap_ref
+                .get()
+                .map(|el| el.get_bounding_client_rect().width())
+                .unwrap_or(320.0)
+                .max(160.0);
+            set_touch_start.set(Some((
+                t.client_x() as f64,
+                t.client_y() as f64,
+                offset_x.get_untracked(),
+                width,
+            )));
+            set_dragging.set(true);
+        }
+    };
+
+    let on_touchmove = move |ev: web_sys::TouchEvent| {
+        let Some((sx, sy, base, width)) = touch_start.get_untracked() else {
+            return;
+        };
+        let Some(t) = ev.touches().get(0) else {
+            return;
+        };
+        let dx = t.client_x() as f64 - sx;
+        let dy = t.client_y() as f64 - sy;
+        // Ignore vertical scroll gestures
+        if dy.abs() > dx.abs() && base == 0.0 && dx.abs() < 12.0 {
+            return;
+        }
+        let next = (base + dx).clamp(-width, 0.0);
+        set_offset_x.set(next);
+        set_full_armed.set(next.abs() > width * 0.55);
+    };
+
+    let on_touchend = move |_ev: web_sys::TouchEvent| {
+        set_dragging.set(false);
+        let Some((_, _, _, width)) = touch_start.get_untracked() else {
+            return;
+        };
+        set_touch_start.set(None);
+        let cur = offset_x.get_untracked();
+        if cur.abs() > width * 0.55 {
+            // Stage 2: release past threshold -> delete immediately
+            set_offset_x.set(-width);
+            set_full_armed.set(false);
+            on_delete.run(id);
+        } else if cur < -40.0 {
+            // Stage 1: snap open at -76px to reveal red Delete button
+            set_offset_x.set(-76.0);
+            set_full_armed.set(false);
+        } else {
+            set_offset_x.set(0.0);
+            set_full_armed.set(false);
+        }
+    };
+
+    let fg_style = move || {
+        let x = offset_x.get();
+        let trans = if dragging.get() {
+            "none"
+        } else {
+            "transform 180ms cubic-bezier(.2,.8,.2,1)"
+        };
+        format!("transform: translateX({x:.1}px); transition: {trans};")
+    };
+
+    let del_style = move || {
+        let w = offset_x.get().abs().max(76.0);
+        if full_armed.get() {
+            "width: 100%;".to_string()
+        } else {
+            format!("width: {w:.1}px;")
+        }
+    };
 
     view! {
-        <div
-            class="clean-row"
-            data-done=if done { "true" } else { "false" }
-            on:click=move |_| on_select.run(id)
-        >
-            <div class="clean-row-lead">
-                {if is_event {
-                    view! { <span class="dtd-row-event-bar" aria-hidden="true"></span> }.into_any()
-                } else {
-                    view! {
-                        <TodoCheck
-                            checked=Signal::derive(move || done)
-                            on_toggle=Callback::new(move |next| on_toggle.run((id, next)))
-                        />
+        <div class="swipe-row-wrap" node_ref=wrap_ref>
+            <div class="swipe-delete-bg" style=del_style>
+                <button
+                    type="button"
+                    class="swipe-delete-btn"
+                    on:click=move |ev| {
+                        ev.stop_propagation();
+                        set_offset_x.set(0.0);
+                        on_delete.run(id);
                     }
-                    .into_any()
-                }}
+                >
+                    "删除"
+                </button>
             </div>
 
-            <div class="clean-row-body">
-                <div class="clean-row-title">{title}</div>
-                {has_sub.then(|| {
-                    let date_cls = if overdue {
-                        "clean-row-date is-overdue"
+            <div
+                class="clean-row swipe-row-fg"
+                data-done=if done { "true" } else { "false" }
+                style=fg_style
+                on:touchstart=on_touchstart
+                on:touchmove=on_touchmove
+                on:touchend=on_touchend
+                on:click=move |_| {
+                    if offset_x.get_untracked() < -10.0 {
+                        set_offset_x.set(0.0);
                     } else {
-                        "clean-row-date"
-                    };
-                    view! {
-                        <div class="clean-row-sub">
-                            {schedule_label.map(|label| view! { <span class=date_cls>{label}</span> })}
-                            {has_reminders.then(|| view! {
-                                <span class="clean-row-bell" aria-label="有提醒">
-                                    <IconBell size=13 />
-                                </span>
-                            })}
-                            {tags
-                                .into_iter()
-                                .map(|t| view! { <span class="clean-row-tag">{format!("#{t}")}</span> })
-                                .collect_view()}
-                        </div>
+                        on_edit.run(item_sv.get_value());
                     }
-                })}
+                }
+            >
+                <div class="clean-row-lead">
+                    {if is_event {
+                        view! { <span class="dtd-row-event-bar" aria-hidden="true"></span> }.into_any()
+                    } else {
+                        view! {
+                            <TodoCheck
+                                checked=Signal::derive(move || done)
+                                on_toggle=Callback::new(move |next| on_toggle.run((id, next)))
+                            />
+                        }
+                        .into_any()
+                    }}
+                </div>
+
+                <div class="clean-row-body">
+                    <div class="clean-row-title">{title}</div>
+                    {has_sub.then(|| {
+                        let date_cls = if overdue {
+                            "clean-row-date is-overdue"
+                        } else {
+                            "clean-row-date"
+                        };
+                        view! {
+                            <div class="clean-row-sub">
+                                {schedule_label.map(|label| view! { <span class=date_cls>{label}</span> })}
+                                {has_reminders.then(|| view! {
+                                    <span class="clean-row-bell" aria-label="有提醒">
+                                        <IconBell size=13 />
+                                    </span>
+                                })}
+                                {tags
+                                    .into_iter()
+                                    .map(|t| view! { <span class="clean-row-tag">{format!("#{t}")}</span> })
+                                    .collect_view()}
+                            </div>
+                        }
+                    })}
+                </div>
             </div>
         </div>
     }
@@ -108,6 +219,7 @@ pub fn ListPage(
     backend: HttpBackend,
     store: AppStore,
     on_open_new: Callback<()>,
+    on_open_edit: Callback<Item>,
     on_open_settings: Callback<()>,
 ) -> impl IntoView {
     let all_items = Memo::new(move |_| store.items.get().into_values().collect::<Vec<Item>>());
@@ -147,16 +259,28 @@ pub fn ListPage(
                 Ok(item) => {
                     store.upsert_item(item);
                     if done {
-                        store.toast.set(Some("已完成".to_string()));
+                        store.show_toast("已完成", Some(UndoAction::Reopen(id)));
                     }
                 }
-                Err(err) => store.toast.set(Some(err.to_string())),
+                Err(err) => store.show_toast(err.to_string(), None),
             }
         });
     });
 
-    let on_select = Callback::new(move |id: ItemId| {
-        store.selected_id.set(Some(id));
+    let on_delete = Callback::new(move |id: ItemId| {
+        let b = backend_sv.get_value();
+        wasm_bindgen_futures::spawn_local(async move {
+            match b.delete_item(id).await {
+                Ok(()) => {
+                    store.items.update(|m| {
+                        m.remove(&id);
+                    });
+                    store.save_snapshot();
+                    store.show_toast("已删除", Some(UndoAction::Restore(id)));
+                }
+                Err(err) => store.show_toast(err.to_string(), None),
+            }
+        });
     });
 
     let desktop_views = [
@@ -226,7 +350,7 @@ pub fn ListPage(
             </Card>
 
             <main class="web-main">
-                // Desktop action header: opens dedicated NewItemPage
+                // Desktop action bar: opens unified ItemFormPage
                 <div class="desktop-action-bar">
                     <button
                         type="button"
@@ -297,7 +421,7 @@ pub fn ListPage(
                                                 {overdue_list
                                                     .into_iter()
                                                     .map(|item| view! {
-                                                        <CleanItemRow item=item today=today now=now tz=tz.clone() on_toggle=on_toggle on_select=on_select />
+                                                        <CleanItemRow item=item today=today now=now tz=tz.clone() on_toggle=on_toggle on_edit=on_open_edit on_delete=on_delete />
                                                     })
                                                     .collect_view()}
                                             </div>
@@ -312,7 +436,7 @@ pub fn ListPage(
                                                 {event_list
                                                     .into_iter()
                                                     .map(|item| view! {
-                                                        <CleanItemRow item=item today=today now=now tz=tz.clone() on_toggle=on_toggle on_select=on_select />
+                                                        <CleanItemRow item=item today=today now=now tz=tz.clone() on_toggle=on_toggle on_edit=on_open_edit on_delete=on_delete />
                                                     })
                                                     .collect_view()}
                                             </div>
@@ -327,7 +451,7 @@ pub fn ListPage(
                                                 {todo_list
                                                     .into_iter()
                                                     .map(|item| view! {
-                                                        <CleanItemRow item=item today=today now=now tz=tz.clone() on_toggle=on_toggle on_select=on_select />
+                                                        <CleanItemRow item=item today=today now=now tz=tz.clone() on_toggle=on_toggle on_edit=on_open_edit on_delete=on_delete />
                                                     })
                                                     .collect_view()}
                                             </div>
@@ -342,7 +466,7 @@ pub fn ListPage(
                                                 {done_list
                                                     .into_iter()
                                                     .map(|item| view! {
-                                                        <CleanItemRow item=item today=today now=now tz=tz.clone() on_toggle=on_toggle on_select=on_select />
+                                                        <CleanItemRow item=item today=today now=now tz=tz.clone() on_toggle=on_toggle on_edit=on_open_edit on_delete=on_delete />
                                                     })
                                                     .collect_view()}
                                             </details>
@@ -353,13 +477,12 @@ pub fn ListPage(
                             .into_any();
                         }
 
-                        // Other views: flat two-line list
                         view! {
                             <div class="clean-list">
                                 {items
                                     .into_iter()
                                     .map(|item| view! {
-                                        <CleanItemRow item=item today=today now=now tz=tz.clone() on_toggle=on_toggle on_select=on_select />
+                                        <CleanItemRow item=item today=today now=now tz=tz.clone() on_toggle=on_toggle on_edit=on_open_edit on_delete=on_delete />
                                     })
                                     .collect_view()}
                             </div>
@@ -370,7 +493,7 @@ pub fn ListPage(
             </main>
         </div>
 
-        // Mobile fixed bottom bar: ⊕ 新提醒事项 (no "添加列表" button)
+        // Mobile fixed bottom bar: ⊕ 新提醒事项
         <footer class="mobile-bottom-bar">
             <button
                 type="button"
@@ -381,52 +504,5 @@ pub fn ListPage(
                 <span>"新提醒事项"</span>
             </button>
         </footer>
-
-        // Item detail drawer / sheet
-        <Show when=move || store.selected_id.get().is_some()>
-            {move || {
-                let id = store.selected_id.get()?;
-                let item = store.items.get().get(&id).cloned()?;
-                let ver = item.version;
-
-                Some(view! {
-                    <div class="web-drawer-backdrop" on:click=move |_| store.selected_id.set(None)>
-                        <div class="web-drawer" on:click=|ev| ev.stop_propagation()>
-                            <ItemEditor
-                                item=item
-                                today=Signal::derive(move || store.today.get())
-                                tz=Signal::derive(move || store.tz.get())
-                                on_save=Callback::new(move |patch: PatchItem| {
-                                    let b = backend_sv.get_value();
-                                    wasm_bindgen_futures::spawn_local(async move {
-                                        match b.patch_item(id, patch, ver).await {
-                                            Ok(updated) => {
-                                                store.upsert_item(updated);
-                                                store.selected_id.set(None);
-                                            }
-                                            Err(err) => store.toast.set(Some(err.to_string())),
-                                        }
-                                    });
-                                })
-                                on_delete=Callback::new(move |_| {
-                                    let b = backend_sv.get_value();
-                                    wasm_bindgen_futures::spawn_local(async move {
-                                        match b.delete_item(id).await {
-                                            Ok(()) => {
-                                                store.items.update(|m| { m.remove(&id); });
-                                                store.selected_id.set(None);
-                                                store.toast.set(Some("已移入回收站".to_string()));
-                                            }
-                                            Err(err) => store.toast.set(Some(err.to_string())),
-                                        }
-                                    });
-                                })
-                                on_close=Callback::new(move |_| store.selected_id.set(None))
-                            />
-                        </div>
-                    </div>
-                })
-            }}
-        </Show>
     }
 }

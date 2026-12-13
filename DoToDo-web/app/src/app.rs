@@ -2,21 +2,22 @@ use crate::auth::{StoredCredential, clear_credential, load_credential};
 use crate::backend::HttpBackend;
 use crate::config::RuntimeConfig;
 use crate::pages::{
-    list::ListPage, login::LoginPage, new_item::NewItemPage, settings::SettingsPage,
+    list::ListPage, login::LoginPage, new_item::ItemFormPage, settings::SettingsPage,
 };
-use crate::store::AppStore;
+use crate::store::{AppStore, UndoAction};
 use crate::sync::{connect_sse, run_sync};
 use dotodo_client::ClientError;
+use dotodo_protocol::Item;
 use dotodo_ui::{
-    IconButton, Toast,
+    Backend, IconButton,
     icons::{IconLogout, IconSettings},
 };
 use leptos::prelude::*;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum ActivePage {
     List,
-    NewItem,
+    ItemForm(Option<Item>),
     Settings,
 }
 
@@ -50,7 +51,7 @@ pub fn App() -> impl IntoView {
                         clear_credential();
                         store.clear_all();
                         set_credential.set(None);
-                        store.toast.set(Some("登录已失效，请重新登录".to_string()));
+                        store.show_toast("登录已失效，请重新登录", None);
                     }
                     Err(_) => {}
                 }
@@ -99,10 +100,11 @@ pub fn App() -> impl IntoView {
             };
 
             let backend = HttpBackend::new(cfg.client_origin(), Some(cred.token));
+            let backend_sv = StoredValue::new(backend.clone());
 
             view! {
                 <div class="web-shell">
-                    <Show when=move || active_page.get() != ActivePage::NewItem>
+                    <Show when=move || !matches!(active_page.get(), ActivePage::ItemForm(_))>
                         <header class="web-topbar">
                             <span class="web-brand">{cfg.app_name.clone()}</span>
                             <div class="web-topbar-actions desktop-only-actions">
@@ -122,24 +124,26 @@ pub fn App() -> impl IntoView {
                     {move || match active_page.get() {
                         ActivePage::List => view! {
                             <ListPage
-                                backend=backend.clone()
+                                backend=backend_sv.get_value()
                                 store=store
-                                on_open_new=Callback::new(move |_| set_active_page.set(ActivePage::NewItem))
+                                on_open_new=Callback::new(move |_| set_active_page.set(ActivePage::ItemForm(None)))
+                                on_open_edit=Callback::new(move |it: Item| set_active_page.set(ActivePage::ItemForm(Some(it))))
                                 on_open_settings=Callback::new(move |_| set_active_page.set(ActivePage::Settings))
                             />
                         }
                         .into_any(),
-                        ActivePage::NewItem => view! {
-                            <NewItemPage
-                                backend=backend.clone()
+                        ActivePage::ItemForm(existing) => view! {
+                            <ItemFormPage
+                                backend=backend_sv.get_value()
                                 store=store
+                                item=existing
                                 on_close=Callback::new(move |_| set_active_page.set(ActivePage::List))
                             />
                         }
                         .into_any(),
                         ActivePage::Settings => view! {
                             <SettingsPage
-                                backend=backend.clone()
+                                backend=backend_sv.get_value()
                                 store=store
                                 on_back=Callback::new(move |_| set_active_page.set(ActivePage::List))
                                 on_logout=handle_logout
@@ -148,10 +152,50 @@ pub fn App() -> impl IntoView {
                         .into_any(),
                     }}
 
-                    <Toast
-                        message=Signal::derive(move || store.toast.get())
-                        on_dismiss=Callback::new(move |_| store.toast.set(None))
-                    />
+                    // Refined auto-dismissing toast positioned above bottom bar
+                    <Show when=move || store.toast.get().is_some()>
+                        {move || {
+                            let t = store.toast.get()?;
+                            let undo = t.undo.clone();
+                            Some(view! {
+                                <div class="web-toast" role="status" aria-live="polite">
+                                    <span class="web-toast-msg">{t.message}</span>
+                                    {undo.map(|act| {
+                                        view! {
+                                            <button
+                                                type="button"
+                                                class="web-toast-undo"
+                                                on:click=move |_| {
+                                                    let b = backend_sv.get_value();
+                                                    let a = act.clone();
+                                                    store.dismiss_toast();
+                                                    wasm_bindgen_futures::spawn_local(async move {
+                                                        let res = match a {
+                                                            UndoAction::Reopen(id) => b.reopen_item(id).await,
+                                                            UndoAction::Restore(id) => b.restore_item(id).await,
+                                                        };
+                                                        if let Ok(item) = res {
+                                                            store.upsert_item(item);
+                                                        }
+                                                    });
+                                                }
+                                            >
+                                                "撤销"
+                                            </button>
+                                        }
+                                    })}
+                                    <button
+                                        type="button"
+                                        class="web-toast-close"
+                                        aria-label="关闭"
+                                        on:click=move |_| store.dismiss_toast()
+                                    >
+                                        "×"
+                                    </button>
+                                </div>
+                            })
+                        }}
+                    </Show>
                 </div>
             }
             .into_any()
