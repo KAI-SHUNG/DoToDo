@@ -72,10 +72,13 @@ async fn apply_headers(
         let cache = if path == "/"
             || path == "/index.html"
             || path == "/config.json"
+            || path == "/manifest.webmanifest"
             || path == "/sw.js"
             || !path.contains('.')
         {
             "no-cache"
+        } else if path.starts_with("/icons/") {
+            "public, max-age=86400"
         } else {
             "public, max-age=31536000, immutable"
         };
@@ -180,6 +183,7 @@ mod tests {
 
         // 2. SPA fallback route (/upcoming -> index.html)
         let resp2 = app
+            .clone()
             .oneshot(
                 Request::builder()
                     .method(Method::GET)
@@ -191,5 +195,32 @@ mod tests {
             .unwrap();
         assert_eq!(resp2.status(), StatusCode::OK);
         assert_eq!(resp2.headers().get(header::X_FRAME_OPTIONS).unwrap(), "DENY");
+
+        // 3. /manifest.webmanifest -> no-cache and JSON manifest content
+        std::fs::write(
+            tmp.path().join("manifest.webmanifest"),
+            r#"{"name":"DoToDo","display":"standalone"}"#,
+        )
+        .unwrap();
+        let resp3 = app
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri("/manifest.webmanifest")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp3.status(), StatusCode::OK);
+        assert_eq!(
+            resp3.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-cache"
+        );
+        let manifest_bytes = axum::body::to_bytes(resp3.into_body(), 1024 * 64)
+            .await
+            .unwrap();
+        let manifest_json: serde_json::Value = serde_json::from_slice(&manifest_bytes).unwrap();
+        assert_eq!(manifest_json["display"], "standalone");
     }
 }
