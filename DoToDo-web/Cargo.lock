@@ -614,9 +614,11 @@ dependencies = [
  "dotodo-quickadd",
  "dotodo-ui",
  "gloo-net",
+ "jiff",
  "leptos",
  "serde",
  "serde_json",
+ "uuid",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -1209,10 +1211,12 @@ dependencies = [
  "jiff-core",
  "jiff-static",
  "jiff-tzdb",
+ "js-sys",
  "log",
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
+ "wasm-bindgen",
 ]
 
 [[package]]

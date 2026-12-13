@@ -4,6 +4,7 @@ target/
 
 # Runtime data & secrets
 data/
+/deploy/
 *.db
 *.db-shm
 *.db-wal
