@@ -77,7 +77,6 @@
 
 .done-entry-card:hover {
   background: var(--bg-hover);
-  border-color: var(--border-control-hover);
 }
 
 .done-entry-card:focus-visible {
@@ -133,50 +132,50 @@
 }
 
 :root[data-theme="dark"] .done-page .clean-row[data-done="true"] .clean-row-title {
-  color: #707d92;
+  color: #71717a;
 }
 
 :root[data-theme="dark"] .done-page .clean-row[data-done="true"] .clean-row-sub,
 :root[data-theme="dark"] .done-page .clean-row[data-done="true"] .clean-row-date,
 :root[data-theme="dark"] .done-page .clean-row[data-done="true"] .clean-row-tag,
 :root[data-theme="dark"] .done-page .clean-row[data-done="true"] .clean-row-bell {
-  color: #5e6b80;
+  color: #52525b;
 }
 
 :root[data-theme="dark"] .done-page .ios-check[data-checked="true"] {
-  border-color: #5e6b80;
+  border-color: #52525b;
 }
 
 :root[data-theme="dark"] .done-page .ios-check[data-checked="true"] .ios-check-dot {
-  background: #5e6b80;
+  background: #52525b;
 }
 
 :root[data-theme="dark"] .done-page .dtd-event-calendar {
-  color: #5e6b80;
+  color: #52525b;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .done-page .clean-row[data-done="true"] .clean-row-title {
-    color: #707d92;
+    color: #71717a;
   }
 
   :root:not([data-theme="light"]) .done-page .clean-row[data-done="true"] .clean-row-sub,
   :root:not([data-theme="light"]) .done-page .clean-row[data-done="true"] .clean-row-date,
   :root:not([data-theme="light"]) .done-page .clean-row[data-done="true"] .clean-row-tag,
   :root:not([data-theme="light"]) .done-page .clean-row[data-done="true"] .clean-row-bell {
-    color: #5e6b80;
+    color: #52525b;
   }
 
   :root:not([data-theme="light"]) .done-page .ios-check[data-checked="true"] {
-    border-color: #5e6b80;
+    border-color: #52525b;
   }
 
   :root:not([data-theme="light"]) .done-page .ios-check[data-checked="true"] .ios-check-dot {
-    background: #5e6b80;
+    background: #52525b;
   }
 
   :root:not([data-theme="light"]) .done-page .dtd-event-calendar {
-    color: #5e6b80;
+    color: #52525b;
   }
 }
 
@@ -255,7 +254,7 @@
 
 .form-card {
   background: var(--bg-card);
-  border: 1px solid var(--border-card);
+  border: none;
   border-radius: var(--radius-card);
   box-shadow: var(--shadow-card);
   overflow: hidden;
@@ -284,7 +283,7 @@
 :root[data-theme="dark"] .form-plain-input::placeholder,
 :root[data-theme="dark"] .form-plain-textarea::placeholder,
 :root[data-theme="dark"] .form-inline-input::placeholder {
-  color: #556377;
+  color: #52525b;
 }
 
 .form-divider {
