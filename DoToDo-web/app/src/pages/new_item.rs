@@ -577,9 +577,20 @@ pub fn ItemFormPage(
                             }
                         }
                     >
-                        <div class="form-row-stack">
-                            <span class="form-row-label">"日期"</span>
-                            {move || date_subtitle().map(|s| view! { <span class="form-row-value">{s}</span> })}
+                        <div class="form-row-lead">
+                            <span class="form-row-icon" aria-hidden="true">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                     fill="none" stroke="currentColor" stroke-width="1.8"
+                                     stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M8 2v4"/><path d="M16 2v4"/>
+                                    <rect width="18" height="18" x="3" y="4" rx="2"/>
+                                    <path d="M3 10h18"/>
+                                </svg>
+                            </span>
+                            <div class="form-row-stack">
+                                <span class="form-row-label">"日期"</span>
+                                {move || date_subtitle().map(|s| view! { <span class="form-row-value">{s}</span> })}
+                            </div>
                         </div>
                         <label class="ios-switch" on:click=|ev| ev.stop_propagation()>
                             <input
@@ -714,9 +725,19 @@ pub fn ItemFormPage(
                             }
                         }
                     >
-                        <div class="form-row-stack">
-                            <span class="form-row-label">"时间"</span>
-                            {move || time_subtitle().map(|s| view! { <span class="form-row-value">{s}</span> })}
+                        <div class="form-row-lead">
+                            <span class="form-row-icon" aria-hidden="true">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"
+                                     fill="none" stroke="currentColor" stroke-width="1.8"
+                                     stroke-linecap="round" stroke-linejoin="round">
+                                    <circle cx="12" cy="12" r="10"/>
+                                    <polyline points="12 6 12 12 16 14"/>
+                                </svg>
+                            </span>
+                            <div class="form-row-stack">
+                                <span class="form-row-label">"时间"</span>
+                                {move || time_subtitle().map(|s| view! { <span class="form-row-value">{s}</span> })}
+                            </div>
                         </div>
                         <label class="ios-switch" on:click=|ev| ev.stop_propagation()>
                             <input
