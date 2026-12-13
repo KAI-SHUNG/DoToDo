@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/dotodo-protocol",
+    "crates/dotodo-quickadd",
+    "crates/dotodo-client",
+    "crates/dotodo-ui",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.85"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+uuid = { version = "1", features = ["v7", "serde"] }
+jiff = { version = "0.2", default-features = false, features = ["std", "alloc", "serde", "tzdb-bundle-always"] }
+utoipa = { version = "5", features = ["uuid"] }
+async-trait = "0.1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+gloo-net = { version = "0.6", features = ["http", "json"] }
+leptos = { version = "0.7" }
+urlencoding = "2"

@@ -1,0 +1,66 @@
+use dotodo_protocol::*;
+use utoipa::OpenApi;
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "DoToDo API",
+        version = "1.0.0",
+        description = "Unified HTTP API (v1) for DoToDo web, Windows overlay, and CLI clients."
+    ),
+    paths(
+        crate::api::system::healthz,
+        crate::api::system::readyz,
+        crate::api::system::meta,
+        crate::api::auth::login,
+        crate::api::auth::session,
+        crate::api::auth::logout,
+        crate::api::sessions::list_sessions,
+        crate::api::sessions::rename_session,
+        crate::api::sessions::revoke_session,
+        crate::api::sessions::create_token,
+        crate::api::items::list_items,
+        crate::api::items::create_item,
+        crate::api::items::quick_create,
+        crate::api::items::get_item,
+        crate::api::items::patch_item,
+        crate::api::items::delete_item,
+        crate::api::items::complete_item,
+        crate::api::items::reopen_item,
+        crate::api::items::restore_item,
+        crate::api::items::move_item,
+        crate::api::items::batch_items,
+        crate::api::sync::sync_changes,
+        crate::api::events::issue_ticket,
+        crate::api::notifications::list_notifications,
+        crate::api::notifications::ack,
+        crate::api::notifications::snooze,
+        crate::api::channels::list_channels,
+        crate::api::channels::create_channel,
+        crate::api::channels::patch_channel,
+        crate::api::channels::delete_channel,
+        crate::api::channels::test_channel,
+        crate::api::settings::get_settings,
+        crate::api::settings::patch_settings,
+    ),
+    components(schemas(
+        ItemId, ReminderId, SessionId, ChannelId, NotificationId,
+        CivilDate, Timestamp, TzName, SortKey,
+        ErrorCode, ErrorBody, ErrorEnvelope,
+        ItemKind, ItemStatus, Priority, Schedule, Item, NewItem, PatchItem,
+        View, ListItemsQuery, ListItemsResponse,
+        QuickCreateRequest, QuickParsedSummary, QuickCreateResponse,
+        MoveTarget, BatchOp, BatchRequest, BatchResponse,
+        Trigger, ReminderState, Reminder, NewReminder,
+        DeviceKind, SessionKind, DeviceInfo, LoginRequest, LoginResponse,
+        SessionInfo, RenameSessionRequest, CreateTokenRequest, TokenInfo,
+        SyncResponse, SseTicketResponse, SseEvent,
+        ChannelType, NotificationLevel, BarkEncryption, BarkConfig, DesktopConfig,
+        WebhookConfig, ChannelConfig, LastDelivery, Channel, NewChannel,
+        PatchChannel, ChannelTestResponse, DeliveryState, Delivery, Notification,
+        AckAction, AckRequest, SnoozeRequest,
+        DefaultReminders, QuietHours, Settings, PatchSettings,
+        ApiVersion, MinClientVersion, MetaResponse,
+    ))
+)]
+pub struct ApiDoc;

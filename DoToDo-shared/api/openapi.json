@@ -1,0 +1,2634 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "DoToDo API",
+    "description": "Unified HTTP API (v1) for DoToDo web, Windows overlay, and CLI clients.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    },
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/api/v1/auth/login": {
+      "post": {
+        "tags": [
+          "crate::api::auth"
+        ],
+        "operationId": "login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Login succeeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid password"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "tags": [
+          "crate::api::auth"
+        ],
+        "operationId": "logout",
+        "responses": {
+          "204": {
+            "description": "Logged out"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/session": {
+      "get": {
+        "tags": [
+          "crate::api::auth"
+        ],
+        "operationId": "session",
+        "responses": {
+          "200": {
+            "description": "Current session info",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels": {
+      "get": {
+        "tags": [
+          "crate::api::channels"
+        ],
+        "operationId": "list_channels",
+        "responses": {
+          "200": {
+            "description": "List notification channels",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Channel"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "crate::api::channels"
+        ],
+        "operationId": "create_channel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewChannel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Channel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{id}": {
+      "delete": {
+        "tags": [
+          "crate::api::channels"
+        ],
+        "operationId": "delete_channel",
+        "responses": {
+          "204": {
+            "description": "Deleted channel"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "crate::api::channels"
+        ],
+        "operationId": "patch_channel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchChannel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Channel"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{id}/test": {
+      "post": {
+        "tags": [
+          "crate::api::channels"
+        ],
+        "operationId": "test_channel",
+        "responses": {
+          "200": {
+            "description": "Test notification sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelTestResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Upstream failed"
+          }
+        }
+      }
+    },
+    "/api/v1/events/ticket": {
+      "post": {
+        "tags": [
+          "crate::api::events"
+        ],
+        "operationId": "issue_ticket",
+        "responses": {
+          "200": {
+            "description": "One-time SSE ticket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SseTicketResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/healthz": {
+      "get": {
+        "tags": [
+          "crate::api::system"
+        ],
+        "operationId": "healthz",
+        "responses": {
+          "200": {
+            "description": "Service is alive",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/items": {
+      "get": {
+        "tags": [
+          "crate::api::items"
+        ],
+        "operationId": "list_items",
+        "responses": {
+          "200": {
+            "description": "List items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListItemsResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "crate::api::items"
+        ],
+        "operationId": "create_item",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewItem"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/items/batch": {
+      "post": {
+        "tags": [
+          "crate::api::items"
+        ],
+        "operationId": "batch_items",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Batch result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/items/quick": {
+      "post": {
+        "tags": [
+          "crate::api::items"
+        ],
+        "operationId": "quick_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuickCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Quick-created item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuickCreateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/items/{id}": {
+      "get": {
+        "tags": [
+          "crate::api::items"
+        ],
+        "operationId": "get_item",
+        "responses": {
+          "200": {
+            "description": "Single item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "crate::api::items"
+        ],
+        "operationId": "delete_item",
+        "responses": {
+          "204": {
+            "description": "Soft-deleted item"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "crate::api::items"
+        ],
+        "operationId": "patch_item",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchItem"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Version mismatch"
+          }
+        }
+      }
+    },
+    "/api/v1/items/{id}/complete": {
+      "post": {
+        "tags": [
+          "crate::api::items"
+        ],
+        "operationId": "complete_item",
+        "responses": {
+          "200": {
+            "description": "Completed item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/items/{id}/move": {
+      "post": {
+        "tags": [
+          "crate::api::items"
+        ],
+        "operationId": "move_item",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveTarget"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Moved item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/items/{id}/reopen": {
+      "post": {
+        "tags": [
+          "crate::api::items"
+        ],
+        "operationId": "reopen_item",
+        "responses": {
+          "200": {
+            "description": "Reopened item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/items/{id}/restore": {
+      "post": {
+        "tags": [
+          "crate::api::items"
+        ],
+        "operationId": "restore_item",
+        "responses": {
+          "200": {
+            "description": "Restored item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meta": {
+      "get": {
+        "tags": [
+          "crate::api::system"
+        ],
+        "operationId": "meta",
+        "responses": {
+          "200": {
+            "description": "Server metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetaResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications": {
+      "get": {
+        "tags": [
+          "crate::api::notifications"
+        ],
+        "operationId": "list_notifications",
+        "responses": {
+          "200": {
+            "description": "Recent notifications",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Notification"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/{id}/ack": {
+      "post": {
+        "tags": [
+          "crate::api::notifications"
+        ],
+        "operationId": "ack",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Notification acknowledged"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/{id}/snooze": {
+      "post": {
+        "tags": [
+          "crate::api::notifications"
+        ],
+        "operationId": "snooze",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnoozeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Notification snoozed"
+          }
+        }
+      }
+    },
+    "/api/v1/readyz": {
+      "get": {
+        "tags": [
+          "crate::api::system"
+        ],
+        "operationId": "readyz",
+        "responses": {
+          "200": {
+            "description": "Service and DB ready",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions": {
+      "get": {
+        "tags": [
+          "crate::api::sessions"
+        ],
+        "operationId": "list_sessions",
+        "responses": {
+          "200": {
+            "description": "List active sessions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SessionInfo"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sessions/{id}": {
+      "delete": {
+        "tags": [
+          "crate::api::sessions"
+        ],
+        "operationId": "revoke_session",
+        "responses": {
+          "204": {
+            "description": "Session revoked"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "crate::api::sessions"
+        ],
+        "operationId": "rename_session",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameSessionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Renamed session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/settings": {
+      "get": {
+        "tags": [
+          "crate::api::settings"
+        ],
+        "operationId": "get_settings",
+        "responses": {
+          "200": {
+            "description": "Global settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "crate::api::settings"
+        ],
+        "operationId": "patch_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sync": {
+      "get": {
+        "tags": [
+          "crate::api::sync"
+        ],
+        "operationId": "sync_changes",
+        "responses": {
+          "200": {
+            "description": "Incremental changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncResponse"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Resync required"
+          }
+        }
+      }
+    },
+    "/api/v1/tokens": {
+      "post": {
+        "tags": [
+          "crate::api::sessions"
+        ],
+        "operationId": "create_token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created API token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AckAction": {
+        "type": "string",
+        "enum": [
+          "shown",
+          "clicked",
+          "dismissed"
+        ]
+      },
+      "AckRequest": {
+        "type": "object",
+        "required": [
+          "channel_id",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/AckAction"
+          },
+          "channel_id": {
+            "$ref": "#/components/schemas/ChannelId"
+          }
+        }
+      },
+      "ApiVersion": {
+        "type": "integer",
+        "format": "int32",
+        "minimum": 0
+      },
+      "BarkConfig": {
+        "type": "object",
+        "required": [
+          "server",
+          "device_key"
+        ],
+        "properties": {
+          "device_key": {
+            "type": "string"
+          },
+          "encryption": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BarkEncryption"
+              }
+            ]
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "level": {
+            "$ref": "#/components/schemas/NotificationLevel"
+          },
+          "server": {
+            "type": "string"
+          },
+          "sound": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "BarkEncryption": {
+        "type": "object",
+        "required": [
+          "algorithm",
+          "key"
+        ],
+        "properties": {
+          "algorithm": {
+            "type": "string"
+          },
+          "iv": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key": {
+            "type": "string"
+          }
+        }
+      },
+      "BatchOp": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "op"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ItemId"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "complete"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "op"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ItemId"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "reopen"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "op"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ItemId"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "delete"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "op"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ItemId"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "restore"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "patch",
+              "op"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ItemId"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "patch"
+                ]
+              },
+              "patch": {
+                "$ref": "#/components/schemas/PatchItem"
+              }
+            }
+          }
+        ]
+      },
+      "BatchRequest": {
+        "type": "object",
+        "required": [
+          "ops"
+        ],
+        "properties": {
+          "ops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchOp"
+            }
+          }
+        }
+      },
+      "BatchResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "rev"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            }
+          },
+          "rev": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "Channel": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "name",
+          "enabled",
+          "config",
+          "created_at"
+        ],
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/ChannelConfig"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ChannelId"
+          },
+          "last_delivery": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LastDelivery"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "session_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SessionId"
+              }
+            ]
+          },
+          "type": {
+            "$ref": "#/components/schemas/ChannelType"
+          }
+        }
+      },
+      "ChannelConfig": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/BarkConfig"
+          },
+          {
+            "$ref": "#/components/schemas/WebhookConfig"
+          },
+          {
+            "$ref": "#/components/schemas/DesktopConfig"
+          }
+        ]
+      },
+      "ChannelId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "ChannelTestResponse": {
+        "type": "object",
+        "required": [
+          "ok",
+          "latency_ms"
+        ],
+        "properties": {
+          "latency_ms": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ChannelType": {
+        "type": "string",
+        "enum": [
+          "bark",
+          "desktop",
+          "webhook"
+        ]
+      },
+      "CivilDate": {
+        "type": "string",
+        "format": "date",
+        "description": "Local calendar date (`YYYY-MM-DD`, floating without timezone).",
+        "example": "2026-12-18"
+      },
+      "CreateTokenRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "expires_in_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "DefaultReminders": {
+        "type": "object",
+        "required": [
+          "todo_datetime",
+          "todo_date",
+          "event_timed",
+          "event_all_day"
+        ],
+        "properties": {
+          "event_all_day": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Trigger"
+            }
+          },
+          "event_timed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Trigger"
+            }
+          },
+          "todo_date": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Trigger"
+            }
+          },
+          "todo_datetime": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Trigger"
+            }
+          }
+        }
+      },
+      "Delivery": {
+        "type": "object",
+        "required": [
+          "channel_id",
+          "state",
+          "attempts"
+        ],
+        "properties": {
+          "acked_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              }
+            ]
+          },
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "channel_id": {
+            "$ref": "#/components/schemas/ChannelId"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sent_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/DeliveryState"
+          }
+        }
+      },
+      "DeliveryState": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "sent",
+          "acked",
+          "failed",
+          "expired"
+        ]
+      },
+      "DesktopConfig": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "DeviceInfo": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/DeviceKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "platform": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "DeviceKind": {
+        "type": "string",
+        "enum": [
+          "web",
+          "win",
+          "cli"
+        ]
+      },
+      "ErrorBody": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/ErrorCode"
+          },
+          "details": {},
+          "message": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ErrorCode": {
+        "type": "string",
+        "enum": [
+          "bad_request",
+          "unauthorized",
+          "invalid_password",
+          "forbidden",
+          "not_found",
+          "idempotency_conflict",
+          "resync_required",
+          "version_mismatch",
+          "validation_failed",
+          "rate_limited",
+          "internal",
+          "upstream_failed",
+          "unavailable"
+        ]
+      },
+      "ErrorEnvelope": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorBody"
+          }
+        }
+      },
+      "Item": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "notes",
+          "status",
+          "reminders",
+          "priority",
+          "tags",
+          "sort_key",
+          "created_at",
+          "updated_at",
+          "version",
+          "rev"
+        ],
+        "properties": {
+          "completed_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              }
+            ]
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "deleted_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ItemKind"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Priority"
+          },
+          "reminders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Reminder"
+            }
+          },
+          "rev": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Schedule"
+              }
+            ]
+          },
+          "sort_key": {
+            "$ref": "#/components/schemas/SortKey"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ItemStatus"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "ItemId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "ItemKind": {
+        "type": "string",
+        "enum": [
+          "todo",
+          "event"
+        ]
+      },
+      "ItemStatus": {
+        "type": "string",
+        "enum": [
+          "open",
+          "done"
+        ]
+      },
+      "LastDelivery": {
+        "type": "object",
+        "required": [
+          "at",
+          "ok"
+        ],
+        "properties": {
+          "at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ListItemsQuery": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "from": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CivilDate"
+              }
+            ]
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ItemKind"
+              }
+            ]
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "q": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tag": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "to": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CivilDate"
+              }
+            ]
+          },
+          "view": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/View"
+              }
+            ]
+          }
+        }
+      },
+      "ListItemsResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "rev",
+          "today"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rev": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "today": {
+            "$ref": "#/components/schemas/CivilDate"
+          }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "required": [
+          "password",
+          "device"
+        ],
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/DeviceInfo"
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "LoginResponse": {
+        "type": "object",
+        "required": [
+          "token",
+          "token_type",
+          "session"
+        ],
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/SessionInfo"
+          },
+          "token": {
+            "type": "string"
+          },
+          "token_type": {
+            "type": "string"
+          }
+        }
+      },
+      "MetaResponse": {
+        "type": "object",
+        "required": [
+          "name",
+          "server_version",
+          "api_version",
+          "min_client_version",
+          "features",
+          "server_time"
+        ],
+        "properties": {
+          "api_version": {
+            "$ref": "#/components/schemas/ApiVersion"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "min_client_version": {
+            "$ref": "#/components/schemas/MinClientVersion"
+          },
+          "name": {
+            "type": "string"
+          },
+          "server_time": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "server_version": {
+            "type": "string"
+          }
+        }
+      },
+      "MinClientVersion": {
+        "type": "object",
+        "required": [
+          "web",
+          "win"
+        ],
+        "properties": {
+          "web": {
+            "type": "string"
+          },
+          "win": {
+            "type": "string"
+          }
+        }
+      },
+      "MoveTarget": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "after_id"
+            ],
+            "properties": {
+              "after_id": {
+                "$ref": "#/components/schemas/ItemId"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "before_id"
+            ],
+            "properties": {
+              "before_id": {
+                "$ref": "#/components/schemas/ItemId"
+              }
+            }
+          }
+        ]
+      },
+      "NewChannel": {
+        "type": "object",
+        "required": [
+          "type",
+          "name",
+          "config"
+        ],
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/ChannelConfig"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/ChannelType"
+          }
+        }
+      },
+      "NewItem": {
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ItemKind"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Priority"
+          },
+          "reminders": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/NewReminder"
+            },
+            "description": "`None` = apply default reminders from settings; `Some(vec![])` = no reminders."
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Schedule"
+              }
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "NewReminder": {
+        "type": "object",
+        "required": [
+          "trigger"
+        ],
+        "properties": {
+          "id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReminderId"
+              }
+            ]
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/Trigger"
+          }
+        }
+      },
+      "Notification": {
+        "type": "object",
+        "required": [
+          "id",
+          "item_id",
+          "title",
+          "body",
+          "level",
+          "fire_at",
+          "created_at"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "deliveries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Delivery"
+            }
+          },
+          "fire_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "id": {
+            "$ref": "#/components/schemas/NotificationId"
+          },
+          "item_id": {
+            "$ref": "#/components/schemas/ItemId"
+          },
+          "level": {
+            "$ref": "#/components/schemas/NotificationLevel"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "NotificationId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "NotificationLevel": {
+        "type": "string",
+        "enum": [
+          "passive",
+          "active",
+          "time_sensitive",
+          "critical"
+        ]
+      },
+      "PatchChannel": {
+        "type": "object",
+        "properties": {
+          "config": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ChannelConfig"
+              }
+            ]
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PatchItem": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ItemKind"
+              }
+            ]
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "priority": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Priority"
+              }
+            ]
+          },
+          "reminders": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/NewReminder"
+            }
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Schedule",
+                "description": "Absent = unchanged; `Some(None)` = clear schedule; `Some(Some(s))` = set schedule."
+              }
+            ]
+          },
+          "status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ItemStatus"
+              }
+            ]
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PatchSettings": {
+        "type": "object",
+        "properties": {
+          "all_day_reminder_time": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_reminders": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DefaultReminders"
+              }
+            ]
+          },
+          "quiet_hours": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/QuietHours"
+              }
+            ]
+          },
+          "timezone": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TzName"
+              }
+            ]
+          },
+          "web_base_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "week_start": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "Priority": {
+        "type": "integer",
+        "format": "int32",
+        "description": "Priority level: 0 = none, 1 = low, 2 = medium, 3 = high.",
+        "minimum": 0
+      },
+      "QuickCreateRequest": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "QuickCreateResponse": {
+        "type": "object",
+        "required": [
+          "item",
+          "parsed"
+        ],
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/Item"
+          },
+          "parsed": {
+            "$ref": "#/components/schemas/QuickParsedSummary"
+          }
+        }
+      },
+      "QuickParsedSummary": {
+        "type": "object",
+        "required": [
+          "title",
+          "matched"
+        ],
+        "properties": {
+          "matched": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "QuietHours": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "start",
+          "end"
+        ],
+        "properties": {
+          "allow_critical": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "end": {
+            "type": "string",
+            "description": "`HH:MM` (24-hour local time in `settings.timezone`)."
+          },
+          "start": {
+            "type": "string",
+            "description": "`HH:MM` (24-hour local time in `settings.timezone`)."
+          }
+        }
+      },
+      "Reminder": {
+        "type": "object",
+        "required": [
+          "id",
+          "trigger",
+          "fire_at",
+          "state"
+        ],
+        "properties": {
+          "fire_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "id": {
+            "$ref": "#/components/schemas/ReminderId"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReminderState"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/Trigger"
+          }
+        }
+      },
+      "ReminderId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "ReminderState": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "fired",
+          "missed",
+          "cancelled"
+        ]
+      },
+      "RenameSessionRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Schedule": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Todo: due on this date; Event: all-day event.",
+            "required": [
+              "date",
+              "type"
+            ],
+            "properties": {
+              "date": {
+                "$ref": "#/components/schemas/CivilDate"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "date"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Event: multi-day all-day event (`end` inclusive).",
+            "required": [
+              "start",
+              "end",
+              "type"
+            ],
+            "properties": {
+              "end": {
+                "$ref": "#/components/schemas/CivilDate"
+              },
+              "start": {
+                "$ref": "#/components/schemas/CivilDate"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "date_range"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Todo: due at this instant; Event: point-in-time event.",
+            "required": [
+              "at",
+              "type"
+            ],
+            "properties": {
+              "at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "datetime"
+                ]
+              },
+              "tz": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TzName"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Event: timed event with start and end.",
+            "required": [
+              "start",
+              "end",
+              "type"
+            ],
+            "properties": {
+              "end": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "start": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "time_range"
+                ]
+              },
+              "tz": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TzName"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Item schedule. `Option<Schedule>` == `None` means no date (inbox todo)."
+      },
+      "SessionId": {
+        "type": "string",
+        "format": "uuid"
+      },
+      "SessionInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "created_at",
+          "last_seen_at"
+        ],
+        "properties": {
+          "created_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Timestamp"
+              }
+            ]
+          },
+          "id": {
+            "$ref": "#/components/schemas/SessionId"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SessionKind"
+          },
+          "last_seen_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "SessionKind": {
+        "type": "string",
+        "enum": [
+          "web",
+          "win",
+          "cli",
+          "api"
+        ]
+      },
+      "Settings": {
+        "type": "object",
+        "required": [
+          "timezone",
+          "week_start",
+          "all_day_reminder_time",
+          "default_reminders",
+          "quiet_hours",
+          "updated_at"
+        ],
+        "properties": {
+          "all_day_reminder_time": {
+            "type": "string",
+            "description": "`HH:MM`, e.g. `\"09:00\"`."
+          },
+          "default_reminders": {
+            "$ref": "#/components/schemas/DefaultReminders"
+          },
+          "quiet_hours": {
+            "$ref": "#/components/schemas/QuietHours"
+          },
+          "timezone": {
+            "$ref": "#/components/schemas/TzName"
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "web_base_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "week_start": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 = Monday, 7 = Sunday.",
+            "minimum": 0
+          }
+        }
+      },
+      "SnoozeRequest": {
+        "type": "object",
+        "required": [
+          "minutes"
+        ],
+        "properties": {
+          "minutes": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "SortKey": {
+        "type": "string",
+        "description": "Base62 lexicographically ordered fractional index key.",
+        "example": "a0V"
+      },
+      "SseEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "data",
+              "event"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "required": [
+                  "session_id",
+                  "rev",
+                  "server_time"
+                ],
+                "properties": {
+                  "rev": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 0
+                  },
+                  "server_time": {
+                    "$ref": "#/components/schemas/Timestamp"
+                  },
+                  "session_id": {
+                    "$ref": "#/components/schemas/SessionId"
+                  }
+                }
+              },
+              "event": {
+                "type": "string",
+                "enum": [
+                  "hello"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "data",
+              "event"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "required": [
+                  "rev",
+                  "item_ids"
+                ],
+                "properties": {
+                  "item_ids": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ItemId"
+                    }
+                  },
+                  "origin_session": {
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "$ref": "#/components/schemas/SessionId"
+                      }
+                    ]
+                  },
+                  "rev": {
+                    "type": "integer",
+                    "format": "int64",
+                    "minimum": 0
+                  }
+                }
+              },
+              "event": {
+                "type": "string",
+                "enum": [
+                  "changed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "data",
+              "event"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "item_id",
+                  "title",
+                  "body",
+                  "fire_at",
+                  "level",
+                  "actions"
+                ],
+                "properties": {
+                  "actions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "fire_at": {
+                    "$ref": "#/components/schemas/Timestamp"
+                  },
+                  "id": {
+                    "$ref": "#/components/schemas/NotificationId"
+                  },
+                  "item_id": {
+                    "$ref": "#/components/schemas/ItemId"
+                  },
+                  "level": {
+                    "$ref": "#/components/schemas/NotificationLevel"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                }
+              },
+              "event": {
+                "type": "string",
+                "enum": [
+                  "notification"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "data",
+              "event"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "required": [
+                  "updated_at"
+                ],
+                "properties": {
+                  "updated_at": {
+                    "$ref": "#/components/schemas/Timestamp"
+                  }
+                }
+              },
+              "event": {
+                "type": "string",
+                "enum": [
+                  "settings_changed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "data",
+              "event"
+            ],
+            "properties": {
+              "data": {
+                "type": "object",
+                "required": [
+                  "session_id"
+                ],
+                "properties": {
+                  "session_id": {
+                    "$ref": "#/components/schemas/SessionId"
+                  }
+                }
+              },
+              "event": {
+                "type": "string",
+                "enum": [
+                  "session_revoked"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "SseTicketResponse": {
+        "type": "object",
+        "required": [
+          "ticket",
+          "expires_in"
+        ],
+        "properties": {
+          "expires_in": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "ticket": {
+            "type": "string"
+          }
+        }
+      },
+      "SyncResponse": {
+        "type": "object",
+        "required": [
+          "changes",
+          "next_rev",
+          "has_more",
+          "server_time"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Item"
+            }
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "next_rev": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "server_time": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        }
+      },
+      "Timestamp": {
+        "type": "string",
+        "format": "date-time",
+        "description": "Absolute instant in time (RFC 3339).",
+        "example": "2026-12-18T09:00:00+08:00"
+      },
+      "TokenInfo": {
+        "type": "object",
+        "required": [
+          "token",
+          "session"
+        ],
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/SessionInfo"
+          },
+          "token": {
+            "type": "string"
+          }
+        }
+      },
+      "Trigger": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "minutes",
+              "type"
+            ],
+            "properties": {
+              "minutes": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "before"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "at",
+              "type"
+            ],
+            "properties": {
+              "at": {
+                "$ref": "#/components/schemas/Timestamp"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "at"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "TzName": {
+        "type": "string",
+        "description": "IANA timezone name, e.g. `Asia/Shanghai`.",
+        "example": "Asia/Shanghai"
+      },
+      "View": {
+        "type": "string",
+        "enum": [
+          "today",
+          "upcoming",
+          "inbox",
+          "all",
+          "done",
+          "trash"
+        ]
+      },
+      "WebhookConfig": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "secret": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

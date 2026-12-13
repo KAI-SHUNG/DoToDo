@@ -1,0 +1,143 @@
+:root {
+  color-scheme: light dark;
+
+  /* 色彩（浅色默认） */
+  --bg-canvas: #f1f3f6;
+  --bg-card: #ffffff;
+  --bg-input: #f8fafc;
+  --bg-hover: #f5f8fc;
+  --bg-subtle: #f3f7fc;
+  --bg-accent-soft: #edf4ff;
+  --bg-danger-soft: #fdf2f2;
+  --bg-event-soft: #eff6ff;
+
+  --text-primary: #263449;
+  --text-body: #334155;
+  --text-secondary: #36516f;
+  --text-muted: #687588;
+  --text-accent: #1162ce;
+  --text-danger: #b54545;
+  --text-success: #247a4d;
+
+  --accent: #1875ea;
+  --accent-hover: #0962d2;
+  --accent-ring: #91baff;
+
+  --border-card: #e5e9ef;
+  --border-control: #dce3ed;
+  --border-control-hover: #afc6e3;
+  --border-divider: #edf0f4;
+  --border-row: #f0f2f6;
+
+  /* 圆角与阴影 */
+  --radius-card: 14px;
+  --radius-control: 8px;
+  --radius-row: 7px;
+  --radius-pill: 999px;
+  --shadow-card: 0 4px 18px #22304a06;
+  --shadow-popover: 0 6px 22px #22304a16;
+
+  /* 尺寸与间距（Web 默认；Win 浮窗通过 .density-compact 覆盖） */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --row-min-h: 52px;
+  --control-min-h: 42px;
+  --input-min-h: 46px;
+
+  /* 动效 */
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --dur-fast: 140ms;
+  --dur-panel: 180ms;
+
+  /* 字体 */
+  --font-sans: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+/* 暗色模式：显式选择 data-theme="dark" 或“跟随系统”且系统为深色 */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-canvas: #0f141c;
+  --bg-card: #181f2a;
+  --bg-input: #121822;
+  --bg-hover: #1f2836;
+  --bg-subtle: #1b2432;
+  --bg-accent-soft: #1a2d4a;
+  --bg-danger-soft: #311b1e;
+  --bg-event-soft: #17263d;
+
+  --text-primary: #eef2f7;
+  --text-body: #d3dbe6;
+  --text-secondary: #a7b5c8;
+  --text-muted: #8292a8;
+  --text-accent: #5ba4ff;
+  --text-danger: #f06a6a;
+  --text-success: #4cc38a;
+
+  --accent: #2f89f8;
+  --accent-hover: #4c9bff;
+  --accent-ring: #2f89f880;
+
+  --border-card: #263142;
+  --border-control: #2e3b4e;
+  --border-control-hover: #465b78;
+  --border-divider: #222c3c;
+  --border-row: #202a38;
+
+  --shadow-card: 0 4px 18px #00000038;
+  --shadow-popover: 0 8px 26px #00000059;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg-canvas: #0f141c;
+    --bg-card: #181f2a;
+    --bg-input: #121822;
+    --bg-hover: #1f2836;
+    --bg-subtle: #1b2432;
+    --bg-accent-soft: #1a2d4a;
+    --bg-danger-soft: #311b1e;
+    --bg-event-soft: #17263d;
+
+    --text-primary: #eef2f7;
+    --text-body: #d3dbe6;
+    --text-secondary: #a7b5c8;
+    --text-muted: #8292a8;
+    --text-accent: #5ba4ff;
+    --text-danger: #f06a6a;
+    --text-success: #4cc38a;
+
+    --accent: #2f89f8;
+    --accent-hover: #4c9bff;
+    --accent-ring: #2f89f880;
+
+    --border-card: #263142;
+    --border-control: #2e3b4e;
+    --border-control-hover: #465b78;
+    --border-divider: #222c3c;
+    --border-row: #202a38;
+
+    --shadow-card: 0 4px 18px #00000038;
+    --shadow-popover: 0 8px 26px #00000059;
+  }
+}
+
+/* Windows 透明浮窗紧凑模式覆盖 */
+.density-compact {
+  --bg-card: rgba(255, 255, 255, var(--panel-alpha, 0.88));
+  --row-min-h: 36px;
+  --control-min-h: 32px;
+  --input-min-h: 36px;
+  --space-4: 12px;
+  --space-5: 14px;
+  --shadow-card: 0 10px 30px #1e293b24;
+}
+
+:root[data-theme="dark"] .density-compact {
+  --bg-card: rgba(24, 31, 42, var(--panel-alpha, 0.86));
+  --shadow-card: 0 12px 32px #00000066;
+}

@@ -1,0 +1,232 @@
+/* DoToDo shared component base styles */
+
+.dtd-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  padding: var(--space-4);
+}
+
+.dtd-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control-min-h);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-control);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out),
+              border-color var(--dur-fast) var(--ease-out),
+              color var(--dur-fast) var(--ease-out);
+}
+
+.dtd-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-control-hover);
+}
+
+.dtd-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.dtd-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.dtd-btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.dtd-btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.dtd-btn-danger {
+  color: var(--text-danger);
+  border-color: var(--border-control);
+}
+
+.dtd-btn-danger:hover:not(:disabled) {
+  background: var(--bg-danger-soft);
+  border-color: var(--text-danger);
+}
+
+.dtd-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-min-h);
+  height: var(--control-min-h);
+  padding: 0;
+  border-radius: var(--radius-control);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.dtd-icon-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.dtd-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: var(--input-min-h);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-control);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.dtd-input:focus {
+  background: var(--bg-card);
+  border-color: var(--accent);
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 0;
+}
+
+.dtd-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.8px solid var(--border-control-hover);
+  background: transparent;
+  color: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.dtd-check:hover {
+  border-color: var(--accent);
+}
+
+.dtd-check[data-checked="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.dtd-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row-min-h);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-row);
+  border-bottom: 1px solid var(--border-row);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out);
+}
+
+.dtd-row:hover {
+  background: var(--bg-hover);
+}
+
+.dtd-row[data-done="true"] .dtd-row-title {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.dtd-row-event-bar {
+  width: 3px;
+  height: 20px;
+  border-radius: 2px;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.dtd-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+}
+
+.dtd-badge-overdue {
+  background: var(--bg-danger-soft);
+  color: var(--text-danger);
+}
+
+.dtd-badge-event {
+  background: var(--bg-event-soft);
+  color: var(--text-accent);
+}
+
+.dtd-badge-tag {
+  background: var(--bg-accent-soft);
+  color: var(--text-accent);
+}
+
+.dtd-conn-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.dtd-conn-dot-circle {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.dtd-conn-dot[data-state="connected"] .dtd-conn-dot-circle {
+  background: var(--text-success);
+}
+
+.dtd-conn-dot[data-state="syncing"] .dtd-conn-dot-circle {
+  background: var(--accent);
+}
+
+.dtd-conn-dot[data-state="offline"] .dtd-conn-dot-circle {
+  background: var(--text-danger);
+}
+
+.dtd-toast {
+  position: fixed;
+  left: 50%;
+  bottom: var(--space-5);
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--text-primary);
+  color: var(--bg-card);
+  box-shadow: var(--shadow-popover);
+  font-size: 13px;
+  z-index: 1000;
+}

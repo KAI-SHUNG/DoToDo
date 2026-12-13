@@ -1,0 +1,40 @@
+[package]
+name = "dotodo-server"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.85"
+
+[workspace]
+
+[dependencies]
+dotodo-protocol = { path = "../DoToDo-shared/crates/dotodo-protocol", features = ["openapi"] }
+dotodo-quickadd = { path = "../DoToDo-shared/crates/dotodo-quickadd" }
+async-trait = "0.1"
+axum = { version = "0.8", features = ["macros"] }
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "compression-gzip", "compression-br", "trace", "timeout", "limit", "request-id"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "sqlite", "migrate"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+jiff = { version = "0.2", default-features = false, features = ["std", "alloc", "serde", "tz-system", "tzdb-bundle-always"] }
+uuid = { version = "1", features = ["v7", "serde"] }
+argon2 = "0.5"
+sha2 = "0.10"
+base64 = "0.22"
+chacha20poly1305 = "0.10"
+figment = { version = "0.10", features = ["toml", "env"] }
+clap = { version = "4", features = ["derive", "env"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+utoipa = { version = "5", features = ["axum_extras", "uuid"] }
+thiserror = "2"
+futures = "0.3"
+http = "1"
+
+[dev-dependencies]
+tempfile = "3"
+wiremock = "0.6"
