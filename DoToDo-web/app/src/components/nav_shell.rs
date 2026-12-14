@@ -1,7 +1,7 @@
 use dotodo_ui::icons::IconPlus;
 use leptos::prelude::*;
 
-/// Standalone translucent bottom box for creating a new reminder (unified across mobile & desktop).
+/// Standalone bottom dock for creating a new reminder (unified across mobile & desktop).
 #[component]
 pub fn FloatingNewReminderBar(on_open_new: Callback<()>) -> impl IntoView {
     view! {

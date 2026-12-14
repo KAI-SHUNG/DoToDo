@@ -91,13 +91,14 @@ html, body {
   margin: -8px 0 -8px -10px;
 }
 
-/* Standalone translucent floating bottom box for "新提醒事项" */
+/* Floating bottom dock for "新提醒事项"; filled with the page canvas so list content cannot show through. */
 .floating-bottom-dock {
   position: fixed;
   left: 0;
   right: 0;
   bottom: 0;
   z-index: 400;
+  background: var(--bg-canvas);
   padding: 0 24px calc(18px + env(safe-area-inset-bottom));
   pointer-events: none;
 }
