@@ -2,7 +2,7 @@ use crate::components::ItemList;
 use crate::store::AppStore;
 use crate::view_model::all_open_items;
 use dotodo_protocol::{Item, ItemId, Timestamp};
-use dotodo_ui::{Card, icons::IconChevronLeft};
+use dotodo_ui::icons::IconChevronLeft;
 use leptos::prelude::*;
 
 #[component]
@@ -34,7 +34,7 @@ pub fn AllPage(
                 <span class="subpage-spacer" aria-hidden="true"></span>
             </header>
 
-            <Card class="all-list-card">
+            <section class="flat-list-content">
                 {move || {
                     let items = open_items.get();
                     let today = store.today.get();
@@ -53,7 +53,7 @@ pub fn AllPage(
                         />
                     }
                 }}
-            </Card>
+            </section>
         </main>
     }
 }

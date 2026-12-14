@@ -104,11 +104,16 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Dedicated Done page: grey text & grey completed circle */
-.done-list-card,
-.all-list-card {
-  padding: 18px 26px;
+/* Flat list pages (Done / All) on plain canvas */
+.flat-list-content {
+  padding: 4px 2px;
 }
+
+:root[data-surface="plain"] .swipe-row-fg {
+  background: var(--bg-canvas);
+}
+
+/* Dedicated Done page: grey text & grey completed circle */
 
 .done-page .clean-row[data-done="true"] .clean-row-title {
   color: #8c96a6;
@@ -187,9 +192,7 @@
     padding: 4px 14px;
   }
 
-  .entry-card,
-  .done-list-card,
-  .all-list-card {
+  .entry-card {
     padding: 16px;
   }
 }

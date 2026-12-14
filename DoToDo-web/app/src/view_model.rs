@@ -93,7 +93,9 @@ pub fn tomorrow_active_items(
     now: Timestamp,
     tz: &TzName,
 ) -> Vec<Item> {
-    let tomorrow = today.tomorrow().unwrap_or(today);
+    let Ok(tomorrow) = today.tomorrow() else {
+        return Vec::new();
+    };
     let mut result: Vec<Item> = all
         .iter()
         .filter(|item| {

@@ -2,7 +2,7 @@ use crate::components::ItemList;
 use crate::store::AppStore;
 use crate::view_model::done_items_desc;
 use dotodo_protocol::{Item, ItemId, Timestamp};
-use dotodo_ui::{Card, icons::IconChevronLeft};
+use dotodo_ui::icons::IconChevronLeft;
 use leptos::prelude::*;
 
 #[component]
@@ -34,7 +34,7 @@ pub fn DonePage(
                 <span class="subpage-spacer" aria-hidden="true"></span>
             </header>
 
-            <Card class="done-list-card">
+            <section class="flat-list-content">
                 {move || {
                     let items = done_items.get();
                     let today = store.today.get();
@@ -55,7 +55,7 @@ pub fn DonePage(
                     }
                     .into_any()
                 }}
-            </Card>
+            </section>
         </main>
     }
 }
