@@ -33,6 +33,10 @@
             document.documentElement.setAttribute("data-theme", ui.theme);
           }
         }
+        var path = location.pathname.replace(/\/+$/, "");
+        if (path === "/done" || path === "/all") {
+          document.documentElement.setAttribute("data-surface", "plain");
+        }
       } catch (_) {}
     })();
   </script>

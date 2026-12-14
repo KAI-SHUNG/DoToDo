@@ -1,8 +1,8 @@
-use crate::components::SwipeToDeleteRow;
+use crate::components::ItemList;
 use crate::store::AppStore;
 use crate::view_model::done_items_desc;
 use dotodo_protocol::{Item, ItemId, Timestamp};
-use dotodo_ui::{Card, ItemRow, icons::IconChevronLeft};
+use dotodo_ui::{Card, icons::IconChevronLeft};
 use leptos::prelude::*;
 
 #[component]
@@ -41,36 +41,17 @@ pub fn DonePage(
                     let tz = store.tz.get();
                     let now = Timestamp::now();
 
-                    if items.is_empty() {
-                        return view! {
-                            <div class="dtd-empty">"无"</div>
-                        }
-                        .into_any();
-                    }
-
                     view! {
-                        <div class="clean-list">
-                            {items
-                                .into_iter()
-                                .map(move |item| {
-                                    let id = item.id;
-                                    let tz = tz.clone();
-                                    view! {
-                                        <SwipeToDeleteRow on_delete=Callback::new(move |_| on_delete_item.run(id))>
-                                            <ItemRow
-                                                item=item
-                                                today=today
-                                                now=now
-                                                tz=tz
-                                                on_toggle=on_toggle_item
-                                                on_select=on_open_edit
-                                                force_done=true
-                                            />
-                                        </SwipeToDeleteRow>
-                                    }
-                                })
-                                .collect_view()}
-                        </div>
+                        <ItemList
+                            items=items
+                            today=today
+                            now=now
+                            tz=tz
+                            on_toggle_item=on_toggle_item
+                            on_open_edit=on_open_edit
+                            on_delete_item=on_delete_item
+                            force_done=true
+                        />
                     }
                     .into_any()
                 }}

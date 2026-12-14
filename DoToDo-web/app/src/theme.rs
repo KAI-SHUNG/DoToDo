@@ -41,3 +41,20 @@ pub fn apply_and_save_theme(pref: ThemePreference) {
 
     set_json(StorageScope::Local, UI_KEY, &UiPrefs { theme: pref });
 }
+
+/// Marks the document with a route-specific surface; `Some("plain")` switches the
+/// page canvas to plain white (light) / black (dark) for the Done and All pages.
+pub fn set_page_surface(surface: Option<&str>) {
+    if let Some(doc) = web_sys::window().and_then(|w| w.document())
+        && let Some(root) = doc.document_element()
+    {
+        match surface {
+            Some(surface) => {
+                let _ = root.set_attribute("data-surface", surface);
+            }
+            None => {
+                let _ = root.remove_attribute("data-surface");
+            }
+        }
+    }
+}

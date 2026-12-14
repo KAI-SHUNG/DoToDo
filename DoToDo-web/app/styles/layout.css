@@ -15,6 +15,21 @@ html, body {
   touch-action: manipulation;
 }
 
+/* Done / All pages use a plain white or black canvas while keeping card tokens intact. */
+:root[data-surface="plain"] {
+  --bg-canvas: #ffffff;
+}
+
+:root[data-theme="dark"][data-surface="plain"] {
+  --bg-canvas: #010101;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"])[data-surface="plain"] {
+    --bg-canvas: #010101;
+  }
+}
+
 .web-shell {
   max-width: 850px;
   margin: calc(48px + env(safe-area-inset-top)) auto 0;

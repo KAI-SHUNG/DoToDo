@@ -2,13 +2,14 @@ use crate::auth::{StoredCredential, clear_credential, load_credential};
 use crate::backend::HttpBackend;
 use crate::config::RuntimeConfig;
 use crate::pages::{
-    done::DonePage, list::ListPage, login::LoginPage, new_item::ItemFormPage,
+    all::AllPage, done::DonePage, list::ListPage, login::LoginPage, new_item::ItemFormPage,
     settings::SettingsPage,
 };
 use crate::router::{WebRoute, current_route, sync_browser_url};
 use crate::services::WebServices;
 use crate::store::AppStore;
 use crate::sync::SyncController;
+use crate::theme::set_page_surface;
 use dotodo_protocol::{Item, ItemId};
 use dotodo_ui::UiError;
 use leptos::prelude::*;
@@ -43,6 +44,12 @@ fn AuthenticatedShell(
         set_route.set(next);
     };
 
+    Effect::new(move |_| {
+        let surface = matches!(route.get(), WebRoute::Done | WebRoute::All).then_some("plain");
+        set_page_surface(surface);
+    });
+    on_cleanup(|| set_page_surface(None));
+
     // Shell-scoped callbacks survive List <-> Done route transitions so pending completions commit cleanly.
     let on_toggle_item = Callback::new(move |(id, done): (ItemId, bool)| {
         let svc = items_svc.get_value();
@@ -73,8 +80,21 @@ fn AuthenticatedShell(
                             navigate(WebRoute::EditItem(it.id));
                         })
                         on_open_done=Callback::new(move |_| navigate(WebRoute::Done))
+                        on_open_all=Callback::new(move |_| navigate(WebRoute::All))
                         on_open_settings=Callback::new(move |_| navigate(WebRoute::Settings))
                         on_logout=on_logout
+                        on_toggle_item=on_toggle_item
+                        on_delete_item=on_delete_item
+                    />
+                }
+                .into_any(),
+                WebRoute::All => view! {
+                    <AllPage
+                        on_back=Callback::new(move |_| navigate(WebRoute::List))
+                        on_open_edit=Callback::new(move |it: Item| {
+                            set_return_route.set(WebRoute::All);
+                            navigate(WebRoute::EditItem(it.id));
+                        })
                         on_toggle_item=on_toggle_item
                         on_delete_item=on_delete_item
                     />
@@ -135,6 +155,13 @@ pub fn App() -> impl IntoView {
     let (credential, set_credential) = signal(Option::<StoredCredential>::None);
     let (route, set_route) = signal(current_route());
     let sync_ctrl = StoredValue::new_local(SyncController::new());
+
+    // Keep a deep-linked plain surface from leaking onto the loading/login screens.
+    Effect::new(move |_| {
+        if config.get().is_some() && credential.get().is_none() {
+            set_page_surface(None);
+        }
+    });
 
     let clear_local_session = Callback::new(move |()| {
         sync_ctrl.with_value(|c| c.disconnect());

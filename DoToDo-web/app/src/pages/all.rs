@@ -1,0 +1,59 @@
+use crate::components::ItemList;
+use crate::store::AppStore;
+use crate::view_model::all_open_items;
+use dotodo_protocol::{Item, ItemId, Timestamp};
+use dotodo_ui::{Card, icons::IconChevronLeft};
+use leptos::prelude::*;
+
+#[component]
+pub fn AllPage(
+    on_back: Callback<()>,
+    on_open_edit: Callback<Item>,
+    on_toggle_item: Callback<(ItemId, bool)>,
+    on_delete_item: Callback<ItemId>,
+) -> impl IntoView {
+    let store = expect_context::<AppStore>();
+
+    let open_items = Memo::new(move |_| {
+        let all = store.items.get().into_values().collect::<Vec<Item>>();
+        all_open_items(&all, store.today.get(), Timestamp::now(), &store.tz.get())
+    });
+
+    view! {
+        <main class="web-main all-page">
+            <header class="subpage-header">
+                <button
+                    type="button"
+                    class="subpage-back-btn"
+                    on:click=move |_| on_back.run(())
+                >
+                    <IconChevronLeft size=18 />
+                    <span>"返回"</span>
+                </button>
+                <h2 class="subpage-title">"全部"</h2>
+                <span class="subpage-spacer" aria-hidden="true"></span>
+            </header>
+
+            <Card class="all-list-card">
+                {move || {
+                    let items = open_items.get();
+                    let today = store.today.get();
+                    let tz = store.tz.get();
+                    let now = Timestamp::now();
+
+                    view! {
+                        <ItemList
+                            items=items
+                            today=today
+                            now=now
+                            tz=tz
+                            on_toggle_item=on_toggle_item
+                            on_open_edit=on_open_edit
+                            on_delete_item=on_delete_item
+                        />
+                    }
+                }}
+            </Card>
+        </main>
+    }
+}

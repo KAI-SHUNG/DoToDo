@@ -1,59 +1,61 @@
-/* Page-specific styles: Today Hero Card, Done Page, ItemForm, Login, and Settings */
+/* Page-specific styles: home day card, collection entries, All/Done pages, ItemForm, Login, and Settings */
 
-.hero-today-card {
-  padding: 26px;
-}
-
-.hero-heading {
+.home-header {
   display: flex;
   align-items: center;
-  gap: 16px;
-  margin-bottom: 20px;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 44px;
 }
 
-.hero-icon-badge {
-  display: grid;
-  place-items: center;
-  flex: 0 0 58px;
-  height: 58px;
-  border-radius: 12px;
-  background: var(--bg-accent-soft);
-  color: var(--accent);
-}
-
-.hero-title {
+.home-title {
   margin: 0;
   min-width: 0;
-  font-size: 1.25rem;
+  font-size: clamp(1.75rem, 4.5vw, 2rem);
   font-weight: 700;
-  letter-spacing: -0.02em;
+  line-height: 1.15;
+  letter-spacing: 0.06em;
   color: var(--text-primary);
 }
 
-.hero-actions {
-  margin-left: auto;
+.home-actions {
   display: flex;
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
 }
 
-.today-section {
-  border-top: 1px solid var(--border-divider);
-  padding-top: 16px;
+.day-card {
+  padding: 4px 18px;
 }
 
-.today-section-head {
+.day-section {
+  padding: 12px 0;
+}
+
+.day-section-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: var(--space-2);
+  min-height: 28px;
+  margin-bottom: var(--space-1);
 }
 
-.list-card-title {
-  font-size: 16px;
+.day-section-title {
+  margin: 0;
+  font-size: 1.125rem;
   font-weight: 650;
+  letter-spacing: 0.01em;
   color: var(--text-primary);
+}
+
+.day-section-divider {
+  height: 1px;
+  background: var(--border-divider);
+}
+
+.day-section .dtd-empty {
+  padding: 8px 0 4px;
 }
 
 .clean-list {
@@ -61,8 +63,8 @@
   flex-direction: column;
 }
 
-/* Completed entry card below Today card */
-.done-entry-card {
+/* Collection entry cards below the day card (Done / All) */
+.entry-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -75,35 +77,36 @@
               border-color var(--dur-fast) var(--ease-out);
 }
 
-.done-entry-card:hover {
+.entry-card:hover {
   background: var(--bg-hover);
 }
 
-.done-entry-card:focus-visible {
+.entry-card:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-.done-entry-title {
+.entry-card-title {
   font-size: 16px;
   font-weight: 600;
   color: var(--text-primary);
 }
 
-.done-entry-meta {
+.entry-card-meta {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   color: var(--text-muted);
 }
 
-.done-entry-count {
+.entry-card-count {
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
 
 /* Dedicated Done page: grey text & grey completed circle */
-.done-list-card {
+.done-list-card,
+.all-list-card {
   padding: 18px 26px;
 }
 
@@ -180,22 +183,13 @@
 }
 
 @media (max-width: 540px) {
-  .hero-today-card {
-    padding: 20px 16px;
+  .day-card {
+    padding: 4px 14px;
   }
 
-  .hero-heading {
-    gap: 12px;
-    margin-bottom: 16px;
-  }
-
-  .hero-icon-badge {
-    flex: 0 0 48px;
-    height: 48px;
-  }
-
-  .done-entry-card,
-  .done-list-card {
+  .entry-card,
+  .done-list-card,
+  .all-list-card {
     padding: 16px;
   }
 }
