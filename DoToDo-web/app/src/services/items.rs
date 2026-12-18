@@ -13,6 +13,7 @@ pub trait ItemBackendPort: Send + Sync {
     async fn complete_item(&self, id: ItemId) -> Result<Item, UiError>;
     async fn reopen_item(&self, id: ItemId) -> Result<Item, UiError>;
     async fn delete_item(&self, id: ItemId) -> Result<(), UiError>;
+    async fn restore_item(&self, id: ItemId) -> Result<Item, UiError>;
 }
 
 #[async_trait(?Send)]
@@ -44,6 +45,10 @@ impl<B: Backend + Send + Sync> ItemBackendPort for B {
 
     async fn delete_item(&self, id: ItemId) -> Result<(), UiError> {
         Backend::delete_item(self, id).await
+    }
+
+    async fn restore_item(&self, id: ItemId) -> Result<Item, UiError> {
+        Backend::restore_item(self, id).await
     }
 }
 
@@ -107,5 +112,11 @@ impl ItemService {
         self.backend.delete_item(id).await?;
         self.store.mark_item_deleted(id, Timestamp::now());
         Ok(())
+    }
+
+    pub async fn restore_item(&self, id: ItemId) -> Result<Item, UiError> {
+        let restored = self.backend.restore_item(id).await?;
+        self.store.upsert_item(restored.clone());
+        Ok(restored)
     }
 }

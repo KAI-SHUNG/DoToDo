@@ -113,6 +113,27 @@
   background: var(--bg-canvas);
 }
 
+.trash-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--border-row);
+}
+
+.trash-row:last-child {
+  border-bottom: none;
+}
+
+.trash-row-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 /* Dedicated Done page: grey text & grey completed circle */
 
 .done-page .clean-row[data-done="true"] .clean-row-title {

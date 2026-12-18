@@ -5,6 +5,7 @@ pub enum WebRoute {
     List,
     All,
     Done,
+    Trash,
     NewItem,
     EditItem(ItemId),
     Settings,
@@ -21,6 +22,9 @@ pub fn parse_route_path(pathname: &str) -> WebRoute {
     }
     if trimmed == "done" {
         return WebRoute::Done;
+    }
+    if trimmed == "trash" {
+        return WebRoute::Trash;
     }
     if trimmed == "new" {
         return WebRoute::NewItem;
@@ -41,6 +45,7 @@ pub fn route_to_path(route: &WebRoute) -> String {
         WebRoute::List => "/".to_string(),
         WebRoute::All => "/all".to_string(),
         WebRoute::Done => "/done".to_string(),
+        WebRoute::Trash => "/trash".to_string(),
         WebRoute::NewItem => "/new".to_string(),
         WebRoute::EditItem(id) => format!("/item/{id}"),
         WebRoute::Settings => "/settings".to_string(),
@@ -82,6 +87,8 @@ mod tests {
         assert_eq!(route_to_path(&WebRoute::All), "/all");
         assert_eq!(parse_route_path("/done"), WebRoute::Done);
         assert_eq!(route_to_path(&WebRoute::Done), "/done");
+        assert_eq!(parse_route_path("/trash"), WebRoute::Trash);
+        assert_eq!(route_to_path(&WebRoute::Trash), "/trash");
         assert_eq!(parse_route_path("/new"), WebRoute::NewItem);
         assert_eq!(parse_route_path("/settings"), WebRoute::Settings);
         assert_eq!(parse_route_path("/item/not-a-uuid"), WebRoute::List);

@@ -1,7 +1,7 @@
 use crate::components::{FloatingNewReminderBar, ItemList};
 use crate::store::AppStore;
 use crate::view_model::{
-    all_open_items, done_items_desc, today_active_items, tomorrow_active_items,
+    all_open_items, done_items_desc, today_active_items, tomorrow_active_items, trash_items_desc,
 };
 use dotodo_protocol::{Item, ItemId, Timestamp};
 use dotodo_ui::{
@@ -17,6 +17,7 @@ pub fn ListPage(
     on_open_edit: Callback<Item>,
     on_open_done: Callback<()>,
     on_open_all: Callback<()>,
+    on_open_trash: Callback<()>,
     on_open_settings: Callback<()>,
     on_logout: Callback<()>,
     on_toggle_item: Callback<(ItemId, bool)>,
@@ -63,6 +64,8 @@ pub fn ListPage(
         )
         .len()
     });
+
+    let trash_count = Memo::new(move |_| trash_items_desc(&all_items.get()).len());
 
     view! {
         <main class="web-main">
@@ -160,6 +163,23 @@ pub fn ListPage(
                     <span class="entry-card-count">
                         {move || {
                             let cnt = open_count.get();
+                            if cnt > 0 { cnt.to_string() } else { String::new() }
+                        }}
+                    </span>
+                    <IconChevronRight size=18 />
+                </span>
+            </button>
+
+            <button
+                type="button"
+                class="dtd-card entry-card"
+                on:click=move |_| on_open_trash.run(())
+            >
+                <span class="entry-card-title">"回收站"</span>
+                <span class="entry-card-meta">
+                    <span class="entry-card-count">
+                        {move || {
+                            let cnt = trash_count.get();
                             if cnt > 0 { cnt.to_string() } else { String::new() }
                         }}
                     </span>

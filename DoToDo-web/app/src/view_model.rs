@@ -165,6 +165,21 @@ pub fn done_items_desc(
     result
 }
 
+/// Soft-deleted items for the Trash view, sorted by deletion time descending.
+pub fn trash_items_desc(all: &[Item]) -> Vec<Item> {
+    let mut result: Vec<Item> = all
+        .iter()
+        .filter(|item| item.deleted_at.is_some())
+        .cloned()
+        .collect();
+    result.sort_by(|a, b| {
+        b.deleted_at
+            .cmp(&a.deleted_at)
+            .then_with(|| b.updated_at.cmp(&a.updated_at))
+    });
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -503,5 +518,9 @@ mod tests {
         let active = all_open_items(&all, today, now, &tz);
         let titles: Vec<&str> = active.iter().map(|i| i.title.as_str()).collect();
         assert_eq!(titles, vec!["逾期", "未结束日程", "未来", "无日期"]);
+
+        let trashed = trash_items_desc(&all);
+        assert_eq!(trashed.len(), 1);
+        assert_eq!(trashed[0].title, "已删除");
     }
 }

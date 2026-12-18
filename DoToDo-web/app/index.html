@@ -34,7 +34,7 @@
           }
         }
         var path = location.pathname.replace(/\/+$/, "");
-        if (path === "/done" || path === "/all") {
+        if (path === "/done" || path === "/all" || path === "/trash") {
           document.documentElement.setAttribute("data-surface", "plain");
         }
         if ("serviceWorker" in navigator) {

@@ -192,7 +192,7 @@ pub fn ScheduleSection(
                                 if d.kind == ItemKind::Event && time_slot.get_untracked() == TimeSlot::End {
                                     d.end_time = next;
                                 } else {
-                                    d.start_time = next;
+                                    d.set_start_time(next);
                                 }
                             });
                         })

@@ -3,7 +3,7 @@ use crate::backend::HttpBackend;
 use crate::config::RuntimeConfig;
 use crate::pages::{
     all::AllPage, done::DonePage, list::ListPage, login::LoginPage, new_item::ItemFormPage,
-    settings::SettingsPage,
+    settings::SettingsPage, trash::TrashPage,
 };
 use crate::router::{WebRoute, current_route, sync_browser_url};
 use crate::services::WebServices;
@@ -73,7 +73,11 @@ fn AuthenticatedShell(
     };
 
     Effect::new(move |_| {
-        let surface = matches!(route.get(), WebRoute::Done | WebRoute::All).then_some("plain");
+        let surface = matches!(
+            route.get(),
+            WebRoute::Done | WebRoute::All | WebRoute::Trash
+        )
+        .then_some("plain");
         set_page_surface(surface);
     });
     on_cleanup(|| set_page_surface(None));
@@ -93,6 +97,13 @@ fn AuthenticatedShell(
         });
     });
 
+    let on_restore_item = Callback::new(move |id: ItemId| {
+        let svc = items_svc.get_value();
+        wasm_bindgen_futures::spawn_local(async move {
+            let _ = svc.restore_item(id).await;
+        });
+    });
+
     view! {
         <div class="web-shell">
             {move || match route.get() {
@@ -109,6 +120,7 @@ fn AuthenticatedShell(
                         })
                         on_open_done=Callback::new(move |_| navigate(WebRoute::Done))
                         on_open_all=Callback::new(move |_| navigate(WebRoute::All))
+                        on_open_trash=Callback::new(move |_| navigate(WebRoute::Trash))
                         on_open_settings=Callback::new(move |_| navigate(WebRoute::Settings))
                         on_logout=on_logout
                         on_toggle_item=on_toggle_item
@@ -137,6 +149,13 @@ fn AuthenticatedShell(
                         })
                         on_toggle_item=on_toggle_item
                         on_delete_item=on_delete_item
+                    />
+                }
+                .into_any(),
+                WebRoute::Trash => view! {
+                    <TrashPage
+                        on_back=Callback::new(move |_| navigate(WebRoute::List))
+                        on_restore_item=on_restore_item
                     />
                 }
                 .into_any(),

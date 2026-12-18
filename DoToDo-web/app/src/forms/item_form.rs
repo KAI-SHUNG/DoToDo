@@ -70,13 +70,18 @@ impl ItemFormDraft {
                 Some(Schedule::Datetime { at, tz }) => {
                     let z = tz.as_ref().unwrap_or(default_tz);
                     let hm = format_hm(*at, z);
+                    let end_hm = if item.kind == ItemKind::Event {
+                        hm.clone()
+                    } else {
+                        "10:00".to_string()
+                    };
                     (
                         true,
                         at.to_civil_date(z),
                         None,
                         true,
                         hm,
-                        "10:00".to_string(),
+                        end_hm,
                     )
                 }
                 Some(Schedule::TimeRange { start, end, tz }) => {
@@ -108,6 +113,21 @@ impl ItemFormDraft {
         }
     }
 
+    /// Update start time; for Events, if the new start time exceeds `end_time`,
+    /// automatically jump `end_time` to the new start time.
+    pub fn set_start_time(&mut self, next: String) {
+        self.start_time = next;
+        if self.kind == ItemKind::Event
+            && let (Some(s), Some(e)) = (
+                parse_hhmm_minutes(&self.start_time),
+                parse_hhmm_minutes(&self.end_time),
+            )
+            && s > e
+        {
+            self.end_time = self.start_time.clone();
+        }
+    }
+
     pub fn build_schedule(&self, tz: &TzName) -> Result<Option<Schedule>, String> {
         let has_date = self.date_enabled || self.kind == ItemKind::Event;
         if !has_date {
@@ -133,14 +153,21 @@ impl ItemFormDraft {
         if self.kind == ItemKind::Event {
             let end_ts = build_timestamp(self.selected_date, &self.end_time, tz)
                 .ok_or_else(|| "请选择有效结束时间".to_string())?;
-            if end_ts <= start_ts {
-                return Err("结束时间必须晚于开始时间".to_string());
+            if end_ts < start_ts {
+                return Err("结束时间不能早于开始时间".to_string());
             }
-            Ok(Some(Schedule::TimeRange {
-                start: start_ts,
-                end: end_ts,
-                tz: Some(tz.clone()),
-            }))
+            if end_ts == start_ts {
+                Ok(Some(Schedule::Datetime {
+                    at: start_ts,
+                    tz: Some(tz.clone()),
+                }))
+            } else {
+                Ok(Some(Schedule::TimeRange {
+                    start: start_ts,
+                    end: end_ts,
+                    tz: Some(tz.clone()),
+                }))
+            }
         } else {
             Ok(Some(Schedule::Datetime {
                 at: start_ts,
@@ -227,6 +254,17 @@ pub fn parse_tags(raw: &str) -> Vec<String> {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .collect()
+}
+
+fn parse_hhmm_minutes(hhmm: &str) -> Option<u16> {
+    let (h, m) = hhmm.trim().split_once(':')?;
+    let hh: u16 = h.parse().ok()?;
+    let mm: u16 = m.parse().ok()?;
+    if hh < 24 && mm < 60 {
+        Some(hh * 60 + mm)
+    } else {
+        None
+    }
 }
 
 pub fn reminder_option_from_item(item: &Item) -> String {
@@ -359,5 +397,30 @@ mod tests {
             patch.schedule,
             Some(Some(Schedule::DateRange { start, end }))
         );
+    }
+
+    #[test]
+    fn event_start_time_past_end_time_jumps_end_time_and_builds_point_event() {
+        let today = CivilDate::new(2026, 12, 18).unwrap();
+        let mut draft = ItemFormDraft::for_new(View::Today, today);
+        draft.title = "临时会议".into();
+        draft.kind = ItemKind::Event;
+        draft.time_enabled = true;
+        draft.start_time = "09:00".into();
+        draft.end_time = "10:00".into();
+
+        // Moving start time past end time jumps end time to match start time
+        draft.set_start_time("14:30".into());
+        assert_eq!(draft.start_time, "14:30");
+        assert_eq!(draft.end_time, "14:30");
+
+        // Equal start/end builds a valid point-in-time Event (Schedule::Datetime)
+        let created = draft.to_new_item(&tz()).unwrap();
+        assert!(matches!(created.schedule, Some(Schedule::Datetime { .. })));
+
+        // Moving start time earlier than end time leaves end time intact
+        draft.end_time = "16:00".into();
+        draft.set_start_time("15:00".into());
+        assert_eq!(draft.end_time, "16:00");
     }
 }
