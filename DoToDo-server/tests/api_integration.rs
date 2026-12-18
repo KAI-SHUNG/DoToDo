@@ -722,3 +722,60 @@ async fn desktop_notification_wakes_on_reconnect_and_retries_until_acked() {
     let notifs2: Vec<Notification> = serde_json::from_value(vn2).unwrap();
     assert_eq!(notifs2[0].deliveries[0].state, DeliveryState::Acked);
 }
+
+#[tokio::test]
+async fn unfinished_todo_repeats_hourly_and_stops_when_completed() {
+    let env = setup_test_env().await;
+    let token = login_token(&env).await;
+
+    // Create a Todo with default reminders (on-time at 10:10)
+    let (si, vi) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/items",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "kind": "todo",
+            "title": "未完成每小时提醒",
+            "schedule": {
+                "type": "datetime",
+                "at": "2026-12-12T10:10:00+08:00",
+                "tz": "Asia/Shanghai"
+            }
+        })),
+    )
+    .await;
+    assert_eq!(si, StatusCode::CREATED);
+    let todo: Item = serde_json::from_value(vi).unwrap();
+    assert_eq!(todo.reminders.len(), 1);
+    assert_eq!(todo.reminders[0].trigger, Trigger::Before { minutes: 0 });
+
+    // Fire initial on-time reminder at 10:11 -> schedules a 1-hour follow-up
+    env.clock.advance_secs(11 * 60);
+    assert_eq!(env.state.scheduler.tick_once().await, 1);
+
+    // 30 minutes later: not due yet
+    env.clock.advance_secs(30 * 60);
+    assert_eq!(env.state.scheduler.tick_once().await, 0);
+
+    // Another 31 minutes later (61 min after first fire): follow-up fires!
+    env.clock.advance_secs(31 * 60);
+    assert_eq!(env.state.scheduler.tick_once().await, 1);
+
+    // Complete the todo -> cancels the newly scheduled hourly follow-up
+    let (sc, _) = json_req(
+        &env.app,
+        Method::POST,
+        &format!("/api/v1/items/{}/complete", todo.id),
+        Some(&token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(sc, StatusCode::OK);
+
+    // Advance 2 hours: no more reminders fire
+    env.clock.advance_secs(120 * 60);
+    assert_eq!(env.state.scheduler.tick_once().await, 0);
+}

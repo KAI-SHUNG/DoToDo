@@ -4,6 +4,7 @@ mod backend;
 mod components;
 mod config;
 mod forms;
+mod history;
 mod pages;
 mod router;
 mod services;

@@ -210,10 +210,17 @@ pub fn ScheduleSection(
                     prop:value=move || draft.get().reminder_opt
                     on:change=move |ev| set_draft.update(|d| d.reminder_opt = event_target_value(&ev))
                 >
-                    <option value="default">"默认"</option>
+                    <option value="default">
+                        {move || {
+                            if draft.get().kind == ItemKind::Event {
+                                "默认（提前 1 小时）"
+                            } else {
+                                "默认（准时·每小时）"
+                            }
+                        }}
+                    </option>
                     <option value="none">"不提醒"</option>
                     <option value="0">"准时"</option>
-                    <option value="10">"提前 10 分钟"</option>
                     <option value="15">"提前 15 分钟"</option>
                     <option value="30">"提前 30 分钟"</option>
                     <option value="60">"提前 1 小时"</option>

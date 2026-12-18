@@ -364,4 +364,26 @@ impl NotificationRepo for SqliteStore {
         .await?;
         Ok(())
     }
+
+    async fn schedule_followup_reminder(
+        &self,
+        item_id: ItemId,
+        fire_at: Timestamp,
+        now: Timestamp,
+    ) -> Result<(), AppError> {
+        let fire_ms = fire_at.as_millisecond();
+        let rid = ReminderId::new();
+        sqlx::query(
+            "INSERT INTO reminders(id, item_id, trigger_type, at, fire_at, state, is_snooze, created_at) \
+             VALUES (?, ?, 'at', ?, ?, 'pending', 1, ?)",
+        )
+        .bind(rid.to_string())
+        .bind(item_id.to_string())
+        .bind(fire_ms)
+        .bind(fire_ms)
+        .bind(now.as_millisecond())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
 }

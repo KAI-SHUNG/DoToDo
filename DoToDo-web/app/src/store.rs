@@ -1,3 +1,4 @@
+use crate::history::HistoryStack;
 use crate::storage::{SNAPSHOT_KEY, StorageScope, get_json, remove, set_json};
 use dotodo_protocol::{CivilDate, Item, ItemId, ItemStatus, Settings, Timestamp, TzName, View};
 use dotodo_ui::ConnState;
@@ -21,6 +22,7 @@ pub struct AppStore {
     pub settings: RwSignal<Option<Settings>>,
     pub conn: RwSignal<ConnState>,
     pub active_view: RwSignal<View>,
+    pub history: RwSignal<HistoryStack>,
     persist_snapshot: RwSignal<bool>,
 }
 
@@ -35,6 +37,7 @@ impl AppStore {
             settings: RwSignal::new(None),
             conn: RwSignal::new(ConnState::Syncing),
             active_view: RwSignal::new(View::Today),
+            history: RwSignal::new(HistoryStack::default()),
             persist_snapshot: RwSignal::new(false),
         }
     }
@@ -141,6 +144,7 @@ impl AppStore {
         self.items.set(HashMap::new());
         self.rev.set(0);
         self.settings.set(None);
+        self.history.update(|h| h.clear());
         remove(StorageScope::Local, SNAPSHOT_KEY);
     }
 }

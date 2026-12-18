@@ -15,9 +15,9 @@ impl Default for DefaultReminders {
     fn default() -> Self {
         Self {
             todo_datetime: vec![Trigger::Before { minutes: 0 }],
-            todo_date: vec![],
-            event_timed: vec![Trigger::Before { minutes: 15 }],
-            event_all_day: vec![Trigger::Before { minutes: 0 }],
+            todo_date: vec![Trigger::Before { minutes: 0 }],
+            event_timed: vec![Trigger::Before { minutes: 60 }],
+            event_all_day: vec![Trigger::Before { minutes: 60 }],
         }
     }
 }

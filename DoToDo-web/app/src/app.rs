@@ -1,5 +1,6 @@
 use crate::auth::{StoredCredential, clear_credential, load_credential};
 use crate::backend::HttpBackend;
+use crate::components::FloatingUndoRedoBar;
 use crate::config::RuntimeConfig;
 use crate::pages::{
     all::AllPage, done::DonePage, list::ListPage, login::LoginPage, new_item::ItemFormPage,
@@ -104,6 +105,37 @@ fn AuthenticatedShell(
         });
     });
 
+    let (history_busy, set_history_busy) = signal(false);
+    let on_undo = Callback::new(move |()| {
+        if history_busy.get_untracked() {
+            return;
+        }
+        set_history_busy.set(true);
+        let svc = items_svc.get_value();
+        wasm_bindgen_futures::spawn_local(async move {
+            let _ = svc.undo().await;
+            set_history_busy.set(false);
+        });
+    });
+    let on_redo = Callback::new(move |()| {
+        if history_busy.get_untracked() {
+            return;
+        }
+        set_history_busy.set(true);
+        let svc = items_svc.get_value();
+        wasm_bindgen_futures::spawn_local(async move {
+            let _ = svc.redo().await;
+            set_history_busy.set(false);
+        });
+    });
+
+    let show_undo_redo = Signal::derive(move || {
+        matches!(
+            route.get(),
+            WebRoute::List | WebRoute::All | WebRoute::Done | WebRoute::Trash
+        )
+    });
+
     view! {
         <div class="web-shell">
             {move || match route.get() {
@@ -205,6 +237,15 @@ fn AuthenticatedShell(
                 }
                 .into_any(),
             }}
+            <Show when=move || show_undo_redo.get()>
+                <FloatingUndoRedoBar
+                    can_undo=Signal::derive(move || store.history.get().can_undo())
+                    can_redo=Signal::derive(move || store.history.get().can_redo())
+                    busy=history_busy
+                    on_undo=on_undo
+                    on_redo=on_redo
+                />
+            </Show>
         </div>
     }
 }

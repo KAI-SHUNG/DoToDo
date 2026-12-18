@@ -184,10 +184,6 @@ impl ItemFormDraft {
                 id: None,
                 trigger: Trigger::Before { minutes: 0 },
             }]),
-            "10" => Some(vec![NewReminder {
-                id: None,
-                trigger: Trigger::Before { minutes: 10 },
-            }]),
             "15" => Some(vec![NewReminder {
                 id: None,
                 trigger: Trigger::Before { minutes: 15 },
@@ -273,7 +269,6 @@ pub fn reminder_option_from_item(item: &Item) -> String {
     }
     match item.reminders[0].trigger {
         Trigger::Before { minutes: 0 } => "0".to_string(),
-        Trigger::Before { minutes: 10 } => "10".to_string(),
         Trigger::Before { minutes: 15 } => "15".to_string(),
         Trigger::Before { minutes: 30 } => "30".to_string(),
         Trigger::Before { minutes: 60 } => "60".to_string(),

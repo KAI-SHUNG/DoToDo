@@ -7,7 +7,8 @@ use crate::store::traits::{
     ChannelRepo, ClaimedNotification, ItemRepo, NotificationRepo, SettingsRepo,
 };
 use dotodo_protocol::{
-    AckRequest, ItemStatus, Notification, NotificationId, ReminderState, SessionId, Timestamp,
+    AckRequest, ItemKind, ItemStatus, Notification, NotificationId, ReminderState, SessionId,
+    Timestamp,
 };
 use std::sync::Arc;
 use tokio::sync::Notify;
@@ -108,6 +109,16 @@ impl ReminderService {
                 .await?
             {
                 created_ids.push(notification_id);
+                // Unfinished todos automatically re-remind every 1 hour until completed or deleted.
+                if item.kind == ItemKind::Todo
+                    && let Ok(next_fire) =
+                        Timestamp::from_millisecond(now.as_millisecond() + 3_600_000)
+                {
+                    let _ = self
+                        .notifications
+                        .schedule_followup_reminder(rem.item_id, next_fire, now)
+                        .await;
+                }
             }
         }
 
