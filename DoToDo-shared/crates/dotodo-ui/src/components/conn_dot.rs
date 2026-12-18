@@ -22,8 +22,8 @@ pub fn ConnDot(#[prop(into)] state: Signal<ConnState>) -> impl IntoView {
     };
 
     view! {
-        <span class="dtd-conn-dot" data-state=attr>
-            <span class="dtd-conn-dot-circle"></span>
+        <span class="dtd-conn-dot" data-state=attr role="status" aria-live="polite">
+            <span class="dtd-conn-dot-circle" aria-hidden="true"></span>
             <span>{label}</span>
         </span>
     }

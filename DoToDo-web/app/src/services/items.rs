@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 #[async_trait(?Send)]
 pub trait ItemBackendPort: Send + Sync {
+    async fn get_item(&self, id: ItemId) -> Result<Item, UiError>;
     async fn create_item(&self, input: NewItem) -> Result<Item, UiError>;
     async fn patch_item(&self, id: ItemId, patch: PatchItem, version: u32)
         -> Result<Item, UiError>;
@@ -16,6 +17,10 @@ pub trait ItemBackendPort: Send + Sync {
 
 #[async_trait(?Send)]
 impl<B: Backend + Send + Sync> ItemBackendPort for B {
+    async fn get_item(&self, id: ItemId) -> Result<Item, UiError> {
+        Backend::get_item(self, id).await
+    }
+
     async fn create_item(&self, input: NewItem) -> Result<Item, UiError> {
         Backend::create_item(self, input).await
     }
@@ -52,6 +57,12 @@ pub struct ItemService {
 impl ItemService {
     pub fn new(backend: Arc<dyn ItemBackendPort>, store: AppStore) -> Self {
         Self { backend, store }
+    }
+
+    pub async fn fetch_item(&self, id: ItemId) -> Result<Item, UiError> {
+        let item = self.backend.get_item(id).await?;
+        self.store.upsert_item(item.clone());
+        Ok(item)
     }
 
     pub async fn create_item(&self, input: NewItem) -> Result<Item, UiError> {

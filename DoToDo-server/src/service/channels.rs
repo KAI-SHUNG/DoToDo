@@ -166,7 +166,17 @@ impl ChannelService {
         let current = self.get_channel(id).await?;
         let new_name = patch.name.unwrap_or(current.name);
         let new_enabled = patch.enabled.unwrap_or(current.enabled);
-        let new_config = patch.config.unwrap_or(current.config);
+        let new_config = match patch.config {
+            Some(incoming) => merge_channel_config(current.kind, current.config, incoming)?,
+            None => current.config,
+        };
+
+        validate_channel(&NewChannel {
+            kind: current.kind,
+            name: new_name.clone(),
+            enabled: new_enabled,
+            config: new_config.clone(),
+        })?;
 
         let now = self.clock.now();
         let enc_cfg =
@@ -193,5 +203,95 @@ impl ChannelService {
                 Err(AppError::UpstreamFailed(msg))
             }
         }
+    }
+}
+
+fn is_redacted_or_empty(val: &str) -> bool {
+    let trimmed = val.trim();
+    trimmed.is_empty() || trimmed == "****" || trimmed.contains('…')
+}
+
+fn merge_channel_config(
+    expected_kind: ChannelType,
+    current: ChannelConfig,
+    incoming: ChannelConfig,
+) -> Result<ChannelConfig, AppError> {
+    match (expected_kind, current, incoming) {
+        (ChannelType::Bark, ChannelConfig::Bark(cur), ChannelConfig::Bark(mut inc)) => {
+            if is_redacted_or_empty(&inc.device_key) {
+                inc.device_key = cur.device_key;
+            }
+            if let Some(inc_enc) = &mut inc.encryption
+                && is_redacted_or_empty(&inc_enc.key)
+                && let Some(cur_enc) = &cur.encryption
+            {
+                inc_enc.key = cur_enc.key.clone();
+            }
+            Ok(ChannelConfig::Bark(inc))
+        }
+        (ChannelType::Webhook, ChannelConfig::Webhook(cur), ChannelConfig::Webhook(mut inc)) => {
+            match &mut inc.secret {
+                Some(sec) if is_redacted_or_empty(sec) => inc.secret = cur.secret,
+                None => inc.secret = cur.secret,
+                Some(_) => {}
+            }
+            Ok(ChannelConfig::Webhook(inc))
+        }
+        (ChannelType::Desktop, ChannelConfig::Desktop(_), ChannelConfig::Desktop(inc)) => {
+            Ok(ChannelConfig::Desktop(inc))
+        }
+        _ => Err(AppError::BadRequest("不允许修改已有通道的类型".into())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dotodo_protocol::{BarkConfig, NotificationLevel, WebhookConfig};
+
+    #[test]
+    fn merge_channel_config_preserves_redacted_secrets() {
+        let cur = ChannelConfig::Bark(BarkConfig {
+            server: "https://api.day.app".into(),
+            device_key: "real-secret-device-key".into(),
+            level: NotificationLevel::Active,
+            sound: None,
+            group: None,
+            icon: None,
+            encryption: None,
+        });
+        let inc = ChannelConfig::Bark(BarkConfig {
+            server: "https://api.day.app".into(),
+            device_key: "real…-key".into(),
+            level: NotificationLevel::TimeSensitive,
+            sound: Some("minuet".into()),
+            group: Some("DoToDo".into()),
+            icon: None,
+            encryption: None,
+        });
+        let merged = merge_channel_config(ChannelType::Bark, cur, inc).unwrap();
+        let ChannelConfig::Bark(b) = merged else {
+            panic!("expected bark");
+        };
+        assert_eq!(b.device_key, "real-secret-device-key");
+        assert_eq!(b.level, NotificationLevel::TimeSensitive);
+
+        let bad = merge_channel_config(
+            ChannelType::Bark,
+            ChannelConfig::Bark(BarkConfig {
+                server: "https://api.day.app".into(),
+                device_key: "k".into(),
+                level: NotificationLevel::Active,
+                sound: None,
+                group: None,
+                icon: None,
+                encryption: None,
+            }),
+            ChannelConfig::Webhook(WebhookConfig {
+                url: "https://example.com/hook".into(),
+                secret: None,
+            }),
+        );
+        assert!(bad.is_err());
     }
 }

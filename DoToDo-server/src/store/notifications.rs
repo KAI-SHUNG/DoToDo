@@ -139,6 +139,35 @@ impl NotificationRepo for SqliteStore {
             .map_err(|e| AppError::Internal(e.to_string()))
     }
 
+    async fn next_due_delivery_at(&self) -> Result<Option<Timestamp>, AppError> {
+        let ms: Option<i64> = sqlx::query_scalar(
+            "SELECT MIN(next_attempt_at) FROM deliveries WHERE state = 'queued' AND next_attempt_at IS NOT NULL",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        ms.map(Timestamp::from_millisecond)
+            .transpose()
+            .map_err(|e| AppError::Internal(e.to_string()))
+    }
+
+    async fn wake_queued_deliveries_for_channel(
+        &self,
+        channel_id: ChannelId,
+        now: Timestamp,
+    ) -> Result<u64, AppError> {
+        let res = sqlx::query(
+            "UPDATE deliveries SET next_attempt_at = ?, updated_at = ? \
+             WHERE channel_id = ? AND state = 'queued' AND (next_attempt_at IS NULL OR next_attempt_at > ?)",
+        )
+        .bind(now.as_millisecond())
+        .bind(now.as_millisecond())
+        .bind(channel_id.to_string())
+        .bind(now.as_millisecond())
+        .execute(&self.pool)
+        .await?;
+        Ok(res.rows_affected())
+    }
+
     async fn list_due_deliveries(
         &self,
         now: Timestamp,
@@ -214,12 +243,21 @@ impl NotificationRepo for SqliteStore {
         .fetch_all(&self.pool)
         .await?;
 
-        let deliv_rows = sqlx::query(
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let notif_ids: Vec<String> = rows.iter().map(|r| r.get::<String, _>("id")).collect();
+        let placeholders = vec!["?"; notif_ids.len()].join(", ");
+        let deliv_sql = format!(
             "SELECT notification_id, channel_id, state, attempts, last_error, updated_at \
-             FROM deliveries ORDER BY updated_at DESC",
-        )
-        .fetch_all(&self.pool)
-        .await?;
+             FROM deliveries WHERE notification_id IN ({placeholders}) ORDER BY updated_at DESC"
+        );
+        let mut deliv_q = sqlx::query(&deliv_sql);
+        for nid in &notif_ids {
+            deliv_q = deliv_q.bind(nid);
+        }
+        let deliv_rows = deliv_q.fetch_all(&self.pool).await?;
 
         let mut dmap: HashMap<String, Vec<Delivery>> = HashMap::new();
         for r in deliv_rows {
@@ -280,8 +318,8 @@ impl NotificationRepo for SqliteStore {
         req: &AckRequest,
         now: Timestamp,
     ) -> Result<(), AppError> {
-        sqlx::query(
-            "UPDATE deliveries SET state = 'acked', updated_at = ? \
+        let res = sqlx::query(
+            "UPDATE deliveries SET state = 'acked', next_attempt_at = NULL, updated_at = ? \
              WHERE notification_id = ? AND channel_id = ?",
         )
         .bind(now.as_millisecond())
@@ -289,6 +327,9 @@ impl NotificationRepo for SqliteStore {
         .bind(req.channel_id.to_string())
         .execute(&self.pool)
         .await?;
+        if res.rows_affected() == 0 {
+            return Err(AppError::NotFound("通知投递记录不存在".into()));
+        }
         Ok(())
     }
 

@@ -141,3 +141,10 @@
   --bg-card: rgba(28, 28, 30, var(--panel-alpha, 0.86));
   --shadow-card: 0 12px 32px #00000080;
 }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .density-compact {
+    --bg-card: rgba(28, 28, 30, var(--panel-alpha, 0.86));
+    --shadow-card: 0 12px 32px #00000080;
+  }
+}

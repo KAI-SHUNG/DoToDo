@@ -12,6 +12,8 @@ pub struct ItemFormDraft {
     pub kind: ItemKind,
     pub date_enabled: bool,
     pub selected_date: CivilDate,
+    /// Preserves the inclusive end date when editing an existing `Schedule::DateRange`.
+    pub date_range_end: Option<CivilDate>,
     pub time_enabled: bool,
     pub start_time: String,
     pub end_time: String,
@@ -28,6 +30,7 @@ impl ItemFormDraft {
             kind: ItemKind::Todo,
             date_enabled: active_view != View::Inbox,
             selected_date: today,
+            date_range_end: None,
             time_enabled: false,
             start_time: "09:00".to_string(),
             end_time: "10:00".to_string(),
@@ -38,25 +41,50 @@ impl ItemFormDraft {
     }
 
     pub fn from_item(item: &Item, today: CivilDate, default_tz: &TzName) -> Self {
-        let (date_enabled, selected_date, time_enabled, start_time, end_time) =
+        let (date_enabled, selected_date, date_range_end, time_enabled, start_time, end_time) =
             match &item.schedule {
-                None => (false, today, false, "09:00".to_string(), "10:00".to_string()),
-                Some(Schedule::Date { date }) => {
-                    (true, *date, false, "09:00".to_string(), "10:00".to_string())
-                }
-                Some(Schedule::DateRange { start, .. }) => {
-                    (true, *start, false, "09:00".to_string(), "10:00".to_string())
-                }
+                None => (
+                    false,
+                    today,
+                    None,
+                    false,
+                    "09:00".to_string(),
+                    "10:00".to_string(),
+                ),
+                Some(Schedule::Date { date }) => (
+                    true,
+                    *date,
+                    None,
+                    false,
+                    "09:00".to_string(),
+                    "10:00".to_string(),
+                ),
+                Some(Schedule::DateRange { start, end }) => (
+                    true,
+                    *start,
+                    Some(*end),
+                    false,
+                    "09:00".to_string(),
+                    "10:00".to_string(),
+                ),
                 Some(Schedule::Datetime { at, tz }) => {
                     let z = tz.as_ref().unwrap_or(default_tz);
                     let hm = format_hm(*at, z);
-                    (true, at.to_civil_date(z), true, hm, "10:00".to_string())
+                    (
+                        true,
+                        at.to_civil_date(z),
+                        None,
+                        true,
+                        hm,
+                        "10:00".to_string(),
+                    )
                 }
                 Some(Schedule::TimeRange { start, end, tz }) => {
                     let z = tz.as_ref().unwrap_or(default_tz);
                     (
                         true,
                         start.to_civil_date(z),
+                        None,
                         true,
                         format_hm(*start, z),
                         format_hm(*end, z),
@@ -70,6 +98,7 @@ impl ItemFormDraft {
             kind: item.kind,
             date_enabled,
             selected_date,
+            date_range_end,
             time_enabled,
             start_time,
             end_time,
@@ -85,6 +114,15 @@ impl ItemFormDraft {
             return Ok(None);
         }
         if !self.time_enabled {
+            if self.kind == ItemKind::Event
+                && let Some(end) = self.date_range_end
+                && end >= self.selected_date
+            {
+                return Ok(Some(Schedule::DateRange {
+                    start: self.selected_date,
+                    end,
+                }));
+            }
             return Ok(Some(Schedule::Date {
                 date: self.selected_date,
             }));
@@ -285,5 +323,41 @@ mod tests {
             .unwrap();
         assert_eq!(patch.title.as_deref(), Some("买咖啡"));
         assert_eq!(patch.priority, Some(Priority(2)));
+    }
+
+    #[test]
+    fn preserves_date_range_end_on_edit() {
+        let today = CivilDate::new(2026, 12, 18).unwrap();
+        let now: Timestamp = "2026-12-18T08:00:00+08:00".parse().unwrap();
+        let start = CivilDate::new(2026, 12, 20).unwrap();
+        let end = CivilDate::new(2026, 12, 23).unwrap();
+        let existing = Item {
+            id: ItemId::new(),
+            kind: ItemKind::Event,
+            title: "年假旅行".into(),
+            notes: String::new(),
+            status: ItemStatus::Open,
+            schedule: Some(Schedule::DateRange { start, end }),
+            reminders: vec![],
+            priority: Priority::NONE,
+            tags: vec![],
+            sort_key: SortKey::default(),
+            completed_at: None,
+            deleted_at: None,
+            created_at: now,
+            updated_at: now,
+            version: 1,
+            rev: 1,
+        };
+
+        let mut draft = ItemFormDraft::from_item(&existing, today, &tz());
+        draft.title = "年假旅行（已订机票）".into();
+        let patch = draft
+            .to_patch_item(existing.kind, existing.schedule.as_ref(), &tz())
+            .unwrap();
+        assert_eq!(
+            patch.schedule,
+            Some(Some(Schedule::DateRange { start, end }))
+        );
     }
 }

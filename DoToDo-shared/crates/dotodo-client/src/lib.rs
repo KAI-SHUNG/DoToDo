@@ -57,9 +57,15 @@ impl<T: Transport> DoToDoClient<T> {
         self.token.as_deref()
     }
 
-    /// Build the full SSE stream URL for a one-time ticket.
+    /// Build the full SSE stream URL for a one-time ticket (browser `EventSource`).
     pub fn events_url(&self, ticket: &str) -> String {
-        self.api_url(&format!("/events?ticket={ticket}"))
+        let encoded = urlencoding::encode(ticket);
+        self.api_url(&format!("/events?ticket={encoded}"))
+    }
+
+    /// Build the ticketless SSE stream URL for native clients authenticating via `Authorization: Bearer`.
+    pub fn events_stream_url(&self) -> String {
+        self.api_url("/events")
     }
 
     pub(crate) fn api_url(&self, path: &str) -> String {
@@ -174,7 +180,8 @@ mod tests {
         response: HttpResponse,
     }
 
-    #[async_trait(?Send)]
+    #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+    #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
     impl Transport for MockTransport {
         async fn send(&self, req: HttpRequest) -> Result<HttpResponse, ClientError> {
             *self.last_req.lock().unwrap() = Some(req);
@@ -295,10 +302,30 @@ mod tests {
             "https://api.example.com/api/v1/events?ticket=t1"
         );
         assert_eq!(
+            mk("https://api.example.com/api/v1/").events_url("a+b&c=d"),
+            "https://api.example.com/api/v1/events?ticket=a%2Bb%26c%3Dd"
+        );
+        assert_eq!(
+            mk("https://api.example.com").events_stream_url(),
+            "https://api.example.com/api/v1/events"
+        );
+        assert_eq!(
             mk("https://api.example.com").events_url("t2"),
             "https://api.example.com/api/v1/events?ticket=t2"
         );
         assert_eq!(mk("/api/v1").events_url("t3"), "/api/v1/events?ticket=t3");
         assert_eq!(mk("").events_url("t4"), "/api/v1/events?ticket=t4");
+    }
+
+    #[cfg(all(not(target_arch = "wasm32"), feature = "native"))]
+    #[test]
+    fn native_client_futures_are_send() {
+        fn assert_send<T: Send>(_: &T) {}
+        let client = DoToDoClient::new(
+            "https://api.example.com",
+            crate::transport_native::ReqwestTransport::default(),
+        );
+        let fut = client.sync(0, Some(100));
+        assert_send(&fut);
     }
 }

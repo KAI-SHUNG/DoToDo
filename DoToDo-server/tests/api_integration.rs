@@ -531,3 +531,194 @@ async fn session_rename_and_channel_list_redaction() {
         _ => panic!("expected bark"),
     }
 }
+
+#[tokio::test]
+async fn api_token_is_read_only_for_channels() {
+    let env = setup_test_env().await;
+    let token = login_token(&env).await;
+
+    // Create a channel with normal session
+    let (sc, vc) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "type": "bark",
+            "name": "iPhone",
+            "enabled": true,
+            "config": {
+                "server": "https://api.day.app",
+                "device_key": "secret-device-key-1234",
+                "level": "active"
+            }
+        })),
+    )
+    .await;
+    assert_eq!(sc, StatusCode::CREATED);
+    let ch: Channel = serde_json::from_value(vc).unwrap();
+
+    // Create an API token
+    let (st, vt) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/tokens",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({ "name": "Script Token" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let api_token = vt["token"].as_str().unwrap().to_string();
+
+    // GET /channels is allowed
+    let (sg, _) = json_req(&env.app, Method::GET, "/api/v1/channels", Some(&api_token), &[], None).await;
+    assert_eq!(sg, StatusCode::OK);
+
+    // POST / PATCH / DELETE / test are forbidden for API tokens
+    let (sp, _) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&api_token),
+        &[],
+        Some(serde_json::json!({
+            "type": "desktop",
+            "name": "PC",
+            "enabled": true,
+            "config": {}
+        })),
+    )
+    .await;
+    assert_eq!(sp, StatusCode::FORBIDDEN);
+
+    let (su, _) = json_req(
+        &env.app,
+        Method::PATCH,
+        &format!("/api/v1/channels/{}", ch.id),
+        Some(&api_token),
+        &[],
+        Some(serde_json::json!({ "name": "Hacked" })),
+    )
+    .await;
+    assert_eq!(su, StatusCode::FORBIDDEN);
+
+    let (sd, _) = json_req(
+        &env.app,
+        Method::DELETE,
+        &format!("/api/v1/channels/{}", ch.id),
+        Some(&api_token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(sd, StatusCode::FORBIDDEN);
+
+    let (stest, _) = json_req(
+        &env.app,
+        Method::POST,
+        &format!("/api/v1/channels/{}/test", ch.id),
+        Some(&api_token),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(stest, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn desktop_notification_wakes_on_reconnect_and_retries_until_acked() {
+    let env = setup_test_env().await;
+    let token = login_token(&env).await;
+
+    // Fetch current session id
+    let (_, vs) = json_req(&env.app, Method::GET, "/api/v1/sessions", Some(&token), &[], None).await;
+    let sessions: Vec<SessionInfo> = serde_json::from_value(vs).unwrap();
+    let sid = sessions[0].id;
+
+    // Register Desktop channel bound to current session
+    let (sc, vc) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/channels",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "type": "desktop",
+            "name": "WORK-PC",
+            "enabled": true,
+            "config": { "platform": "windows" }
+        })),
+    )
+    .await;
+    assert_eq!(sc, StatusCode::CREATED);
+    let ch: Channel = serde_json::from_value(vc).unwrap();
+
+    // Create item with reminder at 10:10
+    let (si, _) = json_req(
+        &env.app,
+        Method::POST,
+        "/api/v1/items",
+        Some(&token),
+        &[],
+        Some(serde_json::json!({
+            "kind": "todo",
+            "title": "桌面提醒测试",
+            "schedule": {
+                "type": "datetime",
+                "at": "2026-12-12T10:10:00+08:00",
+                "tz": "Asia/Shanghai"
+            },
+            "reminders": [{ "trigger": { "type": "before", "minutes": 0 } }]
+        })),
+    )
+    .await;
+    assert_eq!(si, StatusCode::CREATED);
+
+    // Fire while desktop is OFFLINE -> delivery stays Queued with attempts=0
+    env.clock.advance_secs(11 * 60);
+    assert_eq!(env.state.scheduler.tick_once().await, 1);
+
+    let (_, vn0) = json_req(&env.app, Method::GET, "/api/v1/notifications", Some(&token), &[], None).await;
+    let notifs0: Vec<Notification> = serde_json::from_value(vn0).unwrap();
+    assert_eq!(notifs0.len(), 1);
+    assert_eq!(notifs0[0].deliveries[0].state, DeliveryState::Queued);
+    assert_eq!(notifs0[0].deliveries[0].attempts, 0);
+
+    // Desktop reconnects -> wakes queued deliveries immediately without waiting 60s
+    let mut rx = env.state.hub.subscribe();
+    env.state.hub.mark_connected(sid);
+    env.state.reminders.on_session_connected(sid).await;
+    env.state.scheduler.tick_once().await;
+
+    // SSE notification event must have been published to this session
+    let ev = rx.try_recv().expect("expected SSE notification on reconnect");
+    assert_eq!(ev.target_session, Some(sid));
+    let notif_id = match ev.event {
+        SseEvent::Notification { id, .. } => id,
+        other => panic!("expected Notification SSE event, got {other:?}"),
+    };
+
+    // Un-acked push stays Queued (attempts=1) pending ack timeout
+    let (_, vn1) = json_req(&env.app, Method::GET, "/api/v1/notifications", Some(&token), &[], None).await;
+    let notifs1: Vec<Notification> = serde_json::from_value(vn1).unwrap();
+    assert_eq!(notifs1[0].deliveries[0].state, DeliveryState::Queued);
+    assert_eq!(notifs1[0].deliveries[0].attempts, 1);
+
+    // Client acknowledges notification -> transitions to Acked
+    let (sa, _) = json_req(
+        &env.app,
+        Method::POST,
+        &format!("/api/v1/notifications/{notif_id}/ack"),
+        Some(&token),
+        &[],
+        Some(serde_json::json!({ "channel_id": ch.id, "action": "shown" })),
+    )
+    .await;
+    assert_eq!(sa, StatusCode::NO_CONTENT);
+
+    let (_, vn2) = json_req(&env.app, Method::GET, "/api/v1/notifications", Some(&token), &[], None).await;
+    let notifs2: Vec<Notification> = serde_json::from_value(vn2).unwrap();
+    assert_eq!(notifs2[0].deliveries[0].state, DeliveryState::Acked);
+}

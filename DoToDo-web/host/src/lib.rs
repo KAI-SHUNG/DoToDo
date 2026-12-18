@@ -69,7 +69,9 @@ async fn apply_headers(
     );
 
     if !h.contains_key(header::CACHE_CONTROL) {
-        let cache = if path == "/"
+        let cache = if path.starts_with("/api/") {
+            "no-store"
+        } else if path == "/"
             || path == "/index.html"
             || path == "/config.json"
             || path == "/manifest.webmanifest"
@@ -104,25 +106,31 @@ pub fn build_host_app(cfg: &HostConfig) -> Router {
         app_name: cfg.app_name.clone(),
     });
 
-    let mut router = Router::new().route(
-        "/config.json",
-        get(get_runtime_config).with_state(runtime_cfg),
-    );
+    let serve_dir = ServeDir::new(&cfg.dist).fallback(ServeFile::new(index_path));
 
-    if let Some(upstream) = &cfg.api_proxy {
+    let static_router = Router::new()
+        .route(
+            "/config.json",
+            get(get_runtime_config).with_state(runtime_cfg),
+        )
+        .fallback_service(serve_dir)
+        .layer(CompressionLayer::new());
+
+    let router = if let Some(upstream) = &cfg.api_proxy {
         let proxy_state = ProxyState {
             upstream: upstream.clone(),
             client: reqwest::Client::new(),
         };
-        router = router.route("/api/{*path}", any(proxy_api).with_state(proxy_state));
-    }
-
-    let serve_dir = ServeDir::new(&cfg.dist).fallback(ServeFile::new(index_path));
+        // Mount /api proxy outside CompressionLayer so SSE streams are never buffered.
+        Router::new()
+            .route("/api/{*path}", any(proxy_api).with_state(proxy_state))
+            .merge(static_router)
+    } else {
+        static_router
+    };
 
     router
-        .fallback_service(serve_dir)
         .layer(middleware::from_fn_with_state(policy, apply_headers))
-        .layer(CompressionLayer::new())
         .layer(TraceLayer::new_for_http())
 }
 

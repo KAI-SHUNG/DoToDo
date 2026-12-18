@@ -284,6 +284,12 @@ pub trait NotificationRepo: Send + Sync {
         now: Timestamp,
     ) -> Result<bool, AppError>;
     async fn next_pending_reminder_fire_at(&self) -> Result<Option<Timestamp>, AppError>;
+    async fn next_due_delivery_at(&self) -> Result<Option<Timestamp>, AppError>;
+    async fn wake_queued_deliveries_for_channel(
+        &self,
+        channel_id: ChannelId,
+        now: Timestamp,
+    ) -> Result<u64, AppError>;
     async fn list_due_deliveries(
         &self,
         now: Timestamp,

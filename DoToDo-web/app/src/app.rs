@@ -11,7 +11,7 @@ use crate::store::AppStore;
 use crate::sync::SyncController;
 use crate::theme::set_page_surface;
 use dotodo_protocol::{Item, ItemId};
-use dotodo_ui::UiError;
+use dotodo_ui::{Button, ConnState, UiError};
 use leptos::prelude::*;
 
 async fn bootstrap_session(
@@ -21,7 +21,12 @@ async fn bootstrap_session(
     on_revoked: Callback<()>,
 ) {
     let _ = services.settings.refresh().await;
-    let _ = SyncController::run_sync(services.sync_gateway.as_ref(), store).await;
+    if let Err(crate::services::SyncError::Unauthorized) =
+        SyncController::run_sync(services.sync_gateway.as_ref(), store).await
+    {
+        on_revoked.run(());
+        return;
+    }
     sync_ctrl.connect(services.sync_gateway, services.settings, store, on_revoked);
 }
 
@@ -38,6 +43,29 @@ fn AuthenticatedShell(
     provide_context(services);
 
     let (return_route, set_return_route) = signal(WebRoute::List);
+    let (deep_link_error, set_deep_link_error) = signal(Option::<(ItemId, String)>::None);
+
+    Effect::new(move |_| {
+        if let WebRoute::EditItem(id) = route.get() {
+            if store.items.get_untracked().contains_key(&id) {
+                set_deep_link_error.set(None);
+                return;
+            }
+            set_deep_link_error.set(None);
+            let svc = items_svc.get_value();
+            wasm_bindgen_futures::spawn_local(async move {
+                if let Err(err) = svc.fetch_item(id).await {
+                    let msg = match err {
+                        UiError::NotFound => "未找到该事项，可能已被删除".to_string(),
+                        other => other.to_string(),
+                    };
+                    set_deep_link_error.set(Some((id, msg)));
+                }
+            });
+        } else {
+            set_deep_link_error.set(None);
+        }
+    });
 
     let navigate = move |next: WebRoute| {
         sync_browser_url(&next);
@@ -129,10 +157,26 @@ fn AuthenticatedShell(
                             />
                         }
                         .into_any(),
-                        None => view! {
-                            <div class="dtd-empty">"正在加载事项…"</div>
+                        None => {
+                            let err_msg = deep_link_error
+                                .get()
+                                .and_then(|(eid, msg)| (eid == id).then_some(msg));
+                            match err_msg {
+                                Some(msg) => view! {
+                                    <div class="dtd-empty">
+                                        <p>{msg}</p>
+                                        <Button on_click=Callback::new(move |_| navigate(WebRoute::List))>
+                                            "返回首页"
+                                        </Button>
+                                    </div>
+                                }
+                                .into_any(),
+                                None => view! {
+                                    <div class="dtd-empty">"正在加载事项…"</div>
+                                }
+                                .into_any(),
+                            }
                         }
-                        .into_any(),
                     }
                 }
                 WebRoute::Settings => view! {
@@ -166,6 +210,7 @@ pub fn App() -> impl IntoView {
     let clear_local_session = Callback::new(move |()| {
         sync_ctrl.with_value(|c| c.disconnect());
         clear_credential();
+        store.set_persist_snapshot(false);
         store.clear_all();
         set_credential.set(None);
         sync_browser_url(&WebRoute::List);
@@ -180,7 +225,10 @@ pub fn App() -> impl IntoView {
             set_config.set(Some(cfg.clone()));
 
             if let Some(cred) = cached {
-                store.restore_snapshot();
+                store.set_persist_snapshot(!cred.public_device);
+                if !cred.public_device {
+                    store.restore_snapshot();
+                }
                 set_credential.set(Some(cred.clone()));
                 let services =
                     HttpBackend::new(cfg.api_base, Some(cred.token)).into_services(store);
@@ -191,13 +239,22 @@ pub fn App() -> impl IntoView {
                     Err(UiError::Unauthorized) => {
                         clear_local_session.run(());
                     }
-                    Err(_) => {}
+                    Err(_) => {
+                        store.conn.set(ConnState::Offline);
+                        ctrl.connect(
+                            services.sync_gateway,
+                            services.settings,
+                            store,
+                            clear_local_session,
+                        );
+                    }
                 }
             }
         });
     });
 
     let on_logged_in = Callback::new(move |cred: StoredCredential| {
+        store.set_persist_snapshot(!cred.public_device);
         set_credential.set(Some(cred.clone()));
         if let Some(cfg) = config.get_untracked() {
             let services =
@@ -211,14 +268,14 @@ pub fn App() -> impl IntoView {
 
     let handle_logout = Callback::new(move |()| {
         sync_ctrl.with_value(|c| c.disconnect());
+        clear_credential();
+        store.set_persist_snapshot(false);
         if let (Some(cfg), Some(cred)) = (config.get_untracked(), credential.get_untracked()) {
             let services =
                 HttpBackend::new(cfg.api_base, Some(cred.token)).into_services(store);
             wasm_bindgen_futures::spawn_local(async move {
                 services.auth.logout().await;
             });
-        } else {
-            clear_credential();
         }
         store.clear_all();
         set_credential.set(None);

@@ -31,7 +31,13 @@ self.addEventListener("fetch", (event) => {
           }
           return resp;
         })
-        .catch(() => cached);
+        .catch(() => {
+          if (cached) return cached;
+          if (event.request.mode === "navigate") {
+            return caches.match("/");
+          }
+          return undefined;
+        });
       return cached || network;
     })
   );

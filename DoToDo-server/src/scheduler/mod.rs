@@ -62,14 +62,30 @@ impl Scheduler {
 
             self.tick_once().await;
 
-            let sleep_dur = match self.reminders.next_pending_reminder_fire_at().await {
-                Ok(Some(next)) => {
+            let next_rem = self
+                .reminders
+                .next_pending_reminder_fire_at()
+                .await
+                .ok()
+                .flatten();
+            let next_deliv = self
+                .reminders
+                .next_due_delivery_at()
+                .await
+                .ok()
+                .flatten();
+            let earliest = match (next_rem, next_deliv) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+            let sleep_dur = match earliest {
+                Some(next) => {
                     let diff_ms =
                         (next.as_millisecond() - self.clock.now().as_millisecond()).max(0);
                     Duration::from_millis(diff_ms as u64)
                         .min(Duration::from_secs(self.config.tick_max_secs))
                 }
-                _ => Duration::from_secs(self.config.tick_max_secs),
+                None => Duration::from_secs(self.config.tick_max_secs),
             };
 
             tokio::select! {

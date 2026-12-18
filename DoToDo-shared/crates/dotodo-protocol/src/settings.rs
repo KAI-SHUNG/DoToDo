@@ -1,3 +1,4 @@
+use crate::item::deserialize_double_option;
 use crate::{Timestamp, Trigger, TzName};
 use serde::{Deserialize, Serialize};
 
@@ -76,6 +77,31 @@ pub struct PatchSettings {
     pub default_reminders: Option<DefaultReminders>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quiet_hours: Option<QuietHours>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_double_option"
+    )]
     pub web_base_url: Option<Option<String>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn patch_settings_web_base_url_distinguishes_absent_null_and_value() {
+        let absent: PatchSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(absent.web_base_url, None);
+
+        let cleared: PatchSettings = serde_json::from_str(r#"{"web_base_url":null}"#).unwrap();
+        assert_eq!(cleared.web_base_url, Some(None));
+
+        let set: PatchSettings =
+            serde_json::from_str(r#"{"web_base_url":"https://todo.example.com"}"#).unwrap();
+        assert_eq!(
+            set.web_base_url,
+            Some(Some("https://todo.example.com".to_string()))
+        );
+    }
 }

@@ -48,7 +48,9 @@ impl AuthService {
     }
 
     pub async fn logout(&self) {
-        let _ = self.gateway.logout().await;
+        // Clear local credential synchronously before network I/O so an immediate reload
+        // can never leave a stale token behind in browser storage.
         clear_credential();
+        let _ = self.gateway.logout().await;
     }
 }

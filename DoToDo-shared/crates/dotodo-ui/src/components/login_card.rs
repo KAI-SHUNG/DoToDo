@@ -12,6 +12,7 @@ pub struct LoginSubmit {
 #[component]
 pub fn LoginCard(
     #[prop(default = false)] show_server_url: bool,
+    #[prop(default = true)] show_public_device: bool,
     #[prop(optional, into)] default_server_url: String,
     #[prop(optional, into)] loading: Signal<bool>,
     #[prop(optional, into)] error: Signal<Option<String>>,
@@ -30,7 +31,7 @@ pub fn LoginCard(
                 None
             },
             password: password.get(),
-            public_device: public_device.get(),
+            public_device: show_public_device && public_device.get(),
         });
     };
 
@@ -66,14 +67,16 @@ pub fn LoginCard(
                     />
                 </label>
 
-                <label class="dtd-checkbox-row">
-                    <input
-                        type="checkbox"
-                        prop:checked=move || public_device.get()
-                        on:change=move |ev| set_public_device.set(event_target_checked(&ev))
-                    />
-                    <span>"这是公共设备（关闭浏览器清除）"</span>
-                </label>
+                <Show when=move || show_public_device>
+                    <label class="dtd-checkbox-row">
+                        <input
+                            type="checkbox"
+                            prop:checked=move || public_device.get()
+                            on:change=move |ev| set_public_device.set(event_target_checked(&ev))
+                        />
+                        <span>"这是公共设备（关闭浏览器清除）"</span>
+                    </label>
+                </Show>
 
                 <Button
                     variant=ButtonVariant::Primary

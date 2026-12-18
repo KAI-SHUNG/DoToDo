@@ -37,6 +37,11 @@
         if (path === "/done" || path === "/all") {
           document.documentElement.setAttribute("data-surface", "plain");
         }
+        if ("serviceWorker" in navigator) {
+          window.addEventListener("load", function () {
+            navigator.serviceWorker.register("/sw.js").catch(function () {});
+          });
+        }
       } catch (_) {}
     })();
   </script>

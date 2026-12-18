@@ -44,6 +44,7 @@ fn map_err(err: ClientError) -> UiError {
         ClientError::RateLimited(secs) => {
             UiError::Message(format!("请求过于频繁，请 {secs} 秒后再试"))
         }
+        ClientError::Api(env) if env.error.code == ErrorCode::NotFound => UiError::NotFound,
         ClientError::Api(env) => UiError::Message(env.error.message),
         ClientError::Network(msg) => UiError::Network(msg),
         ClientError::Decode(msg) => UiError::Message(format!("数据解析失败：{msg}")),
@@ -52,6 +53,10 @@ fn map_err(err: ClientError) -> UiError {
 
 #[async_trait(?Send)]
 impl Backend for HttpBackend {
+    async fn get_item(&self, id: ItemId) -> Result<Item, UiError> {
+        self.client.get_item(id).await.map_err(map_err)
+    }
+
     async fn create_item(&self, input: NewItem) -> Result<Item, UiError> {
         self.client
             .create_item(&input, None)

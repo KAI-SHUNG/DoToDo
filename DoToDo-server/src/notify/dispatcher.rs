@@ -158,11 +158,43 @@ impl Dispatcher {
             };
 
             match notifier.send(&ctx).await {
-                Ok(SendOutcome::Sent | SendOutcome::PushedPendingAck) => {
+                Ok(SendOutcome::Sent) => {
                     let _ = self
                         .notifications
                         .update_delivery(&d.delivery_id, "sent", d.attempts + 1, None, None, now)
                         .await;
+                }
+                Ok(SendOutcome::PushedPendingAck) => {
+                    let next_attempts = d.attempts + 1;
+                    if next_attempts >= self.config.retry_max_attempts {
+                        let _ = self
+                            .notifications
+                            .update_delivery(
+                                &d.delivery_id,
+                                "failed",
+                                next_attempts,
+                                None,
+                                Some("desktop ack timeout"),
+                                now,
+                            )
+                            .await;
+                    } else {
+                        let ack_timeout_ms =
+                            (self.config.desktop_ack_timeout_secs as i64) * 1000;
+                        let next =
+                            Timestamp::from_millisecond(now.as_millisecond() + ack_timeout_ms).ok();
+                        let _ = self
+                            .notifications
+                            .update_delivery(
+                                &d.delivery_id,
+                                "queued",
+                                next_attempts,
+                                next,
+                                None,
+                                now,
+                            )
+                            .await;
+                    }
                 }
                 Ok(SendOutcome::DeferredOffline) => {
                     if now.as_millisecond() - d.fire_at.as_millisecond() > offline_ttl_ms {

@@ -117,7 +117,12 @@ impl IntoResponse for AppError {
                         (StatusCode::SERVICE_UNAVAILABLE, ErrorCode::Unavailable, m)
                     }
                     AppError::Internal(m) => {
-                        (StatusCode::INTERNAL_SERVER_ERROR, ErrorCode::Internal, m)
+                        tracing::error!(error = %m, "internal server error");
+                        (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            ErrorCode::Internal,
+                            "服务器内部错误".into(),
+                        )
                     }
                     AppError::VersionMismatch(_)
                     | AppError::RateLimited { .. }

@@ -21,6 +21,7 @@ pub struct AppStore {
     pub settings: RwSignal<Option<Settings>>,
     pub conn: RwSignal<ConnState>,
     pub active_view: RwSignal<View>,
+    persist_snapshot: RwSignal<bool>,
 }
 
 impl AppStore {
@@ -34,6 +35,16 @@ impl AppStore {
             settings: RwSignal::new(None),
             conn: RwSignal::new(ConnState::Syncing),
             active_view: RwSignal::new(View::Today),
+            persist_snapshot: RwSignal::new(false),
+        }
+    }
+
+    /// Control whether offline snapshots may be persisted in `localStorage`
+    /// (disabled on public devices per security policy).
+    pub fn set_persist_snapshot(&self, enabled: bool) {
+        self.persist_snapshot.set(enabled);
+        if !enabled {
+            remove(StorageScope::Local, SNAPSHOT_KEY);
         }
     }
 
@@ -109,6 +120,9 @@ impl AppStore {
     }
 
     pub fn save_snapshot(&self) {
+        if !self.persist_snapshot.get_untracked() {
+            return;
+        }
         let items: Vec<Item> = self
             .items
             .get_untracked()

@@ -7,7 +7,7 @@ use crate::store::traits::{
     ChannelRepo, ClaimedNotification, ItemRepo, NotificationRepo, SettingsRepo,
 };
 use dotodo_protocol::{
-    AckRequest, ItemStatus, Notification, NotificationId, ReminderState, Timestamp,
+    AckRequest, ItemStatus, Notification, NotificationId, ReminderState, SessionId, Timestamp,
 };
 use std::sync::Arc;
 use tokio::sync::Notify;
@@ -116,6 +116,31 @@ impl ReminderService {
 
     pub async fn next_pending_reminder_fire_at(&self) -> Result<Option<Timestamp>, AppError> {
         self.notifications.next_pending_reminder_fire_at().await
+    }
+
+    pub async fn next_due_delivery_at(&self) -> Result<Option<Timestamp>, AppError> {
+        self.notifications.next_due_delivery_at().await
+    }
+
+    /// Wake queued offline deliveries bound to a desktop session when its SSE stream reconnects.
+    pub async fn on_session_connected(&self, session_id: SessionId) {
+        let channel = match self
+            .channels
+            .find_desktop_channel_by_session(session_id)
+            .await
+        {
+            Ok(Some(ch)) if ch.enabled => ch,
+            _ => return,
+        };
+        let now = self.clock.now();
+        if let Ok(woken) = self
+            .notifications
+            .wake_queued_deliveries_for_channel(channel.id, now)
+            .await
+            && woken > 0
+        {
+            self.scheduler_wake.notify_one();
+        }
     }
 
     pub async fn list_notifications(&self, limit: u32) -> Result<Vec<Notification>, AppError> {

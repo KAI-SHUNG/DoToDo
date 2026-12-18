@@ -65,6 +65,7 @@ pub async fn create_channel(
     auth: AuthSession,
     Json(input): Json<NewChannel>,
 ) -> Result<(StatusCode, Json<Channel>), AppError> {
+    auth.require_non_api()?;
     let ch = state.channels.create_channel(input, auth.0.id).await?;
     Ok((StatusCode::CREATED, Json(redact_channel(ch))))
 }
@@ -77,10 +78,11 @@ pub async fn create_channel(
 )]
 pub async fn patch_channel(
     State(state): State<AppState>,
-    _auth: AuthSession,
+    auth: AuthSession,
     Path(id): Path<ChannelId>,
     Json(patch): Json<PatchChannel>,
 ) -> Result<Json<Channel>, AppError> {
+    auth.require_non_api()?;
     let ch = state.channels.patch_channel(id, patch).await?;
     Ok(Json(redact_channel(ch)))
 }
@@ -92,9 +94,10 @@ pub async fn patch_channel(
 )]
 pub async fn delete_channel(
     State(state): State<AppState>,
-    _auth: AuthSession,
+    auth: AuthSession,
     Path(id): Path<ChannelId>,
 ) -> Result<StatusCode, AppError> {
+    auth.require_non_api()?;
     state.channels.delete_channel(id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -109,8 +112,9 @@ pub async fn delete_channel(
 )]
 pub async fn test_channel(
     State(state): State<AppState>,
-    _auth: AuthSession,
+    auth: AuthSession,
     Path(id): Path<ChannelId>,
 ) -> Result<Json<ChannelTestResponse>, AppError> {
+    auth.require_non_api()?;
     Ok(Json(state.channels.test_channel(id).await?))
 }

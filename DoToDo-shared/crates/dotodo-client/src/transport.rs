@@ -49,6 +49,13 @@ impl HttpResponse {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[async_trait]
+pub trait Transport: Clone + Send + Sync {
+    async fn send(&self, req: HttpRequest) -> Result<HttpResponse, ClientError>;
+}
+
+#[cfg(target_arch = "wasm32")]
 #[async_trait(?Send)]
 pub trait Transport: Clone {
     async fn send(&self, req: HttpRequest) -> Result<HttpResponse, ClientError>;

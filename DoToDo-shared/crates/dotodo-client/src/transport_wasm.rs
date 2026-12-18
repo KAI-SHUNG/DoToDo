@@ -1,13 +1,16 @@
-use crate::{ClientError, HttpMethod, HttpRequest, HttpResponse, Transport};
+use crate::{ClientError, HttpRequest, HttpResponse, Transport};
 use async_trait::async_trait;
-use gloo_net::http::RequestBuilder;
 
 #[derive(Debug, Clone, Default)]
 pub struct WasmTransport;
 
+#[cfg(target_arch = "wasm32")]
 #[async_trait(?Send)]
 impl Transport for WasmTransport {
     async fn send(&self, req: HttpRequest) -> Result<HttpResponse, ClientError> {
+        use crate::HttpMethod;
+        use gloo_net::http::RequestBuilder;
+
         let mut builder = match req.method {
             HttpMethod::Get => RequestBuilder::new(&req.url).method(gloo_net::http::Method::GET),
             HttpMethod::Post => RequestBuilder::new(&req.url).method(gloo_net::http::Method::POST),
@@ -55,5 +58,15 @@ impl Transport for WasmTransport {
             headers,
             body,
         })
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[async_trait]
+impl Transport for WasmTransport {
+    async fn send(&self, _req: HttpRequest) -> Result<HttpResponse, ClientError> {
+        Err(ClientError::Network(
+            "WasmTransport is only available on wasm32 targets".to_string(),
+        ))
     }
 }

@@ -11,7 +11,6 @@ tokio = { version = "1", features = ["full"] }
 tower = "0.5"
 tower-http = { version = "0.6", features = ["fs", "compression-gzip", "compression-br", "trace"] }
 clap = { version = "4", features = ["derive", "env"] }
-serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 base64 = "0.22"

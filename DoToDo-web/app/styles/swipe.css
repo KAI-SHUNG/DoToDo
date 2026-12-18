@@ -15,11 +15,16 @@
   top: 0;
   right: 0;
   bottom: 0;
+  width: var(--swipe-w, 76px);
   background: var(--text-danger);
   display: flex;
   align-items: center;
   justify-content: flex-end;
   transition: width 120ms var(--ease-out);
+}
+
+.swipe-row-wrap[data-full-armed="true"] .swipe-delete-bg {
+  width: 100%;
 }
 
 .swipe-delete-btn {
@@ -38,4 +43,10 @@
   position: relative;
   background: var(--bg-card);
   touch-action: pan-y;
+  transform: translateX(var(--swipe-x, 0px));
+  transition: transform 180ms cubic-bezier(.2, .8, .2, 1);
+}
+
+.swipe-row-wrap[data-dragging="true"] .swipe-row-fg {
+  transition: none;
 }

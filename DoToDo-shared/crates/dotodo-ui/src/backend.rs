@@ -10,6 +10,9 @@ pub enum UiError {
     #[error("会话已过期，请重新登录")]
     Unauthorized,
 
+    #[error("事项不存在或已删除")]
+    NotFound,
+
     #[error("内容已在其他设备修改，请刷新后重试")]
     VersionMismatch(Box<Item>),
 
@@ -20,6 +23,7 @@ pub enum UiError {
 /// Narrow boundary decoupling shared UI components from HTTP (Web) or Tauri IPC (Win).
 #[async_trait(?Send)]
 pub trait Backend: Clone + 'static {
+    async fn get_item(&self, id: ItemId) -> Result<Item, UiError>;
     async fn create_item(&self, input: NewItem) -> Result<Item, UiError>;
     async fn quick_create(&self, text: String) -> Result<Item, UiError>;
     async fn patch_item(&self, id: ItemId, patch: PatchItem, version: u32)

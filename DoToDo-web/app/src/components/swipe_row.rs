@@ -66,28 +66,33 @@ pub fn SwipeToDeleteRow(
         }
     };
 
-    let fg_style = move || {
-        let x = offset_x.get();
-        let trans = if dragging.get() {
-            "none"
-        } else {
-            "transform 180ms cubic-bezier(.2,.8,.2,1)"
-        };
-        format!("transform: translateX({x:.1}px); transition: {trans};")
+    let on_touchcancel = move |_ev: web_sys::TouchEvent| {
+        set_dragging.set(false);
+        set_touch_start.set(None);
+        set_full_armed.set(false);
+        set_offset_x.set(0.0);
     };
 
-    let del_style = move || {
-        let w = offset_x.get().abs().max(76.0);
-        if full_armed.get() {
-            "width: 100%;".to_string()
-        } else {
-            format!("width: {w:.1}px;")
+    // Apply drag offset via CSSOM custom properties instead of inline `style="..."`
+    // attributes so strict `style-src 'self'` CSP never blocks swipe animations.
+    Effect::new(move |_| {
+        let x = offset_x.get();
+        let w = x.abs().max(76.0);
+        if let Some(el) = wrap_ref.get() {
+            let style = web_sys::HtmlElement::style(&el);
+            let _ = style.set_property("--swipe-x", &format!("{x:.1}px"));
+            let _ = style.set_property("--swipe-w", &format!("{w:.1}px"));
         }
-    };
+    });
 
     view! {
-        <div class="swipe-row-wrap" node_ref=wrap_ref>
-            <div class="swipe-delete-bg" style=del_style>
+        <div
+            class="swipe-row-wrap"
+            node_ref=wrap_ref
+            data-dragging=move || if dragging.get() { "true" } else { "false" }
+            data-full-armed=move || if full_armed.get() { "true" } else { "false" }
+        >
+            <div class="swipe-delete-bg">
                 <button
                     type="button"
                     class="swipe-delete-btn"
@@ -103,10 +108,10 @@ pub fn SwipeToDeleteRow(
 
             <div
                 class="swipe-row-fg"
-                style=fg_style
                 on:touchstart=on_touchstart
                 on:touchmove=on_touchmove
                 on:touchend=on_touchend
+                on:touchcancel=on_touchcancel
                 on:click:capture=move |ev| {
                     if offset_x.get_untracked() < -10.0 {
                         ev.stop_propagation();

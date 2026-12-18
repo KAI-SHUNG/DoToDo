@@ -583,11 +583,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "dotodo-quickadd"
+version = "0.1.0"
+dependencies = [
+ "dotodo-protocol",
+ "jiff",
+ "serde",
+]
+
+[[package]]
 name = "dotodo-ui"
 version = "0.1.0"
 dependencies = [
  "async-trait",
  "dotodo-protocol",
+ "dotodo-quickadd",
  "jiff",
  "leptos",
  "thiserror 2.0.21",
@@ -603,11 +613,9 @@ dependencies = [
  "dotodo-protocol",
  "dotodo-ui",
  "gloo-net",
- "jiff",
  "leptos",
  "serde",
  "serde_json",
- "uuid",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -622,7 +630,6 @@ dependencies = [
  "clap",
  "http",
  "reqwest",
- "serde",
  "serde_json",
  "sha2",
  "tempfile",

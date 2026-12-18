@@ -37,6 +37,10 @@ impl SecretBox {
                 key.copy_from_slice(&bytes);
                 return Ok(Self { key });
             }
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "DOTODO_SECRET_KEY must decode to exactly 32 bytes",
+            ));
         }
 
         if path.exists() {
@@ -46,6 +50,14 @@ impl SecretBox {
                 key.copy_from_slice(&bytes);
                 return Ok(Self { key });
             }
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!(
+                    "existing secret key at {} has invalid length {} (expected 32 bytes)",
+                    path.display(),
+                    bytes.len()
+                ),
+            ));
         }
 
         if let Some(parent) = path.parent() {
@@ -53,6 +65,11 @@ impl SecretBox {
         }
         let sb = Self::generate();
         fs::write(path, sb.key)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+        }
         Ok(sb)
     }
 

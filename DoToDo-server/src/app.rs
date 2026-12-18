@@ -1,4 +1,4 @@
-use crate::api::api_router;
+use crate::api::{api_router, sse_router};
 use crate::state::AppState;
 use axum::{
     Router,
@@ -22,6 +22,11 @@ async fn security_headers(req: axum::extract::Request, next: Next) -> Response {
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     h.insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("no-store"),
@@ -59,15 +64,19 @@ pub fn build_app(state: AppState) -> Router {
     let max_body = state.config.server.max_body_bytes;
     let req_timeout = Duration::from_secs(state.config.server.request_timeout_secs);
 
-    Router::new()
-        .nest("/api/v1", api_router())
-        .layer(middleware::from_fn(security_headers))
+    let rest = api_router()
         .layer(RequestBodyLimitLayer::new(max_body))
         .layer(TimeoutLayer::with_status_code(
             axum::http::StatusCode::REQUEST_TIMEOUT,
             req_timeout,
         ))
-        .layer(CompressionLayer::new())
+        .layer(CompressionLayer::new());
+
+    let api = rest.merge(sse_router());
+
+    Router::new()
+        .nest("/api/v1", api)
+        .layer(middleware::from_fn(security_headers))
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)

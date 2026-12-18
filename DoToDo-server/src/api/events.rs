@@ -8,12 +8,12 @@ use axum::{
     response::sse::{Event, KeepAlive, Sse},
 };
 use dotodo_protocol::{SessionId, SseEvent, SseTicketResponse};
-use futures::stream::Stream;
+use futures::stream::{Stream, StreamExt};
 use serde::Deserialize;
 use std::convert::Infallible;
 use std::time::Duration;
-use tokio_stream::StreamExt;
 use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 
 #[utoipa::path(
     post,
@@ -46,7 +46,11 @@ impl Drop for PresenceGuard {
 
 fn to_sse_event(ev: &SseEvent) -> Option<Event> {
     let payload = ev.payload_json().ok()?;
-    Some(Event::default().event(ev.event_name()).data(payload))
+    let mut sse = Event::default().event(ev.event_name()).data(payload);
+    if let SseEvent::Changed { rev, .. } = ev {
+        sse = sse.id(rev.to_string());
+    }
+    Some(sse)
 }
 
 pub async fn sse_stream(
@@ -86,17 +90,35 @@ pub async fn sse_stream(
         .ok_or_else(|| AppError::Internal("failed to serialize hello event".into()))?;
 
     let rx = state.hub.subscribe();
-    let live_stream = BroadcastStream::new(rx).filter_map(move |msg| {
-        let _keep_alive = &guard;
-        let Ok(srv_ev) = msg else {
-            return None;
-        };
-        if let Some(target) = srv_ev.target_session
-            && target != session_id
-        {
-            return None;
+    // Flush any queued offline desktop notifications immediately now that this session is subscribed.
+    state.reminders.on_session_connected(session_id).await;
+
+    let items = state.items.clone();
+    let live_stream = futures::StreamExt::filter_map(BroadcastStream::new(rx), move |msg| {
+        let items = items.clone();
+        let guard_ref = &guard;
+        let _keep_alive = guard_ref.session_id;
+        async move {
+            match msg {
+                Ok(srv_ev) => {
+                    if let Some(target) = srv_ev.target_session
+                        && target != session_id
+                    {
+                        return None;
+                    }
+                    to_sse_event(&srv_ev.event).map(Ok::<_, Infallible>)
+                }
+                Err(BroadcastStreamRecvError::Lagged(_)) => {
+                    let latest = items.current_rev().await.unwrap_or(0);
+                    let catchup = SseEvent::Changed {
+                        rev: latest,
+                        item_ids: vec![],
+                        origin_session: None,
+                    };
+                    to_sse_event(&catchup).map(Ok::<_, Infallible>)
+                }
+            }
         }
-        to_sse_event(&srv_ev.event).map(Ok::<_, Infallible>)
     });
 
     let stream = futures::stream::once(async move { Ok::<_, Infallible>(hello_event) })

@@ -48,10 +48,9 @@ pub fn api_router() -> Router<AppState> {
         .route("/items/{id}/reopen", post(items::reopen_item))
         .route("/items/{id}/restore", post(items::restore_item))
         .route("/items/{id}/move", post(items::move_item))
-        // Sync & SSE
+        // Sync & SSE ticket (REST)
         .route("/sync", get(sync::sync_changes))
         .route("/events/ticket", post(events::issue_ticket))
-        .route("/events", get(events::sse_stream))
         // Notifications
         .route("/notifications", get(notifications::list_notifications))
         .route("/notifications/{id}/ack", post(notifications::ack))
@@ -71,4 +70,10 @@ pub fn api_router() -> Router<AppState> {
             "/settings",
             get(settings::get_settings).patch(settings::patch_settings),
         )
+}
+
+/// Separate router for long-lived SSE connections so global request timeouts
+/// and response compression layers do not terminate or buffer the event stream.
+pub fn sse_router() -> Router<AppState> {
+    Router::new().route("/events", get(events::sse_stream))
 }

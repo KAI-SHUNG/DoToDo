@@ -65,6 +65,15 @@ impl SseEvent {
         let val = serde_json::to_value(self)?;
         serde_json::to_string(&val["data"])
     }
+
+    /// Reconstruct an `SseEvent` from an SSE `event:` name and JSON `data:` payload.
+    pub fn from_event_and_data(event_name: &str, data_json: &str) -> Result<Self, serde_json::Error> {
+        let data: serde_json::Value = serde_json::from_str(data_json)?;
+        serde_json::from_value(serde_json::json!({
+            "event": event_name,
+            "data": data,
+        }))
+    }
 }
 
 #[cfg(test)]
@@ -74,16 +83,35 @@ mod tests {
     #[test]
     fn sse_event_name_and_payload_roundtrip() {
         let sid = SessionId::new();
-        let ev = SseEvent::SessionRevoked { session_id: sid };
-        assert_eq!(ev.event_name(), "session_revoked");
-        let payload = ev.payload_json().unwrap();
-        let parsed: serde_json::Value = serde_json::from_str(&payload).unwrap();
-        assert_eq!(parsed["session_id"], sid.to_string());
-
         let ts: Timestamp = "2026-12-12T10:00:00+08:00".parse().unwrap();
-        let ev2 = SseEvent::SettingsChanged { updated_at: ts };
-        assert_eq!(ev2.event_name(), "settings_changed");
-        let payload2 = ev2.payload_json().unwrap();
-        assert!(payload2.contains("updated_at"));
+        let events = vec![
+            SseEvent::Hello {
+                session_id: sid,
+                rev: 42,
+                server_time: ts,
+            },
+            SseEvent::Changed {
+                rev: 43,
+                item_ids: vec![ItemId::new()],
+                origin_session: Some(sid),
+            },
+            SseEvent::Notification {
+                id: NotificationId::new(),
+                item_id: ItemId::new(),
+                title: "开会".into(),
+                body: "10 分钟后开始".into(),
+                fire_at: ts,
+                level: NotificationLevel::TimeSensitive,
+                actions: vec!["complete".into(), "snooze".into()],
+            },
+            SseEvent::SettingsChanged { updated_at: ts },
+            SseEvent::SessionRevoked { session_id: sid },
+        ];
+
+        for ev in events {
+            let payload = ev.payload_json().unwrap();
+            let parsed = SseEvent::from_event_and_data(ev.event_name(), &payload).unwrap();
+            assert_eq!(parsed, ev);
+        }
     }
 }
